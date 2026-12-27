@@ -124,6 +124,10 @@ def notice(report=False):
     try:
         info = metadata()
         mode, channel, pin, _ = options()
+        if mode == "disabled":
+            if report:
+                print(f"Installed: {info['version']}\nUpdates disabled")
+            return ""
         changed = False
         if "repository" not in info:
             installed, latest, _, _, changed = versions(report)
@@ -138,7 +142,7 @@ def notice(report=False):
                     print(record["notice"])
                 if record.get("error"):
                     print(f"[WARN] Last update check: {record['error']}")
-        if mode in ("auto", "notify") or (report and mode != "disabled"):
+        if mode in ("auto", "notify") or report:
             return message(installed, latest, changed)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         if report:
@@ -214,6 +218,8 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
 def automatic(root):
     """Never let network or release failures block an agent or pollute hook JSON."""
     try:
+        if options()[0] in ("manual", "disabled"):
+            return ""
         info = metadata()
         if "repository" not in info:
             return notice()

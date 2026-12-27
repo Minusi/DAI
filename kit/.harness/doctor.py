@@ -13,7 +13,6 @@ from core.commit import CONFIG, EXAMPLE, validate
 from verification import runner
 from verification.plan import Plan
 from core import state
-from adapters.events import session_id
 import updates
 
 errors = []
@@ -63,22 +62,31 @@ try:
     trust = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get("hooks", {}).get("state", {})
 except (OSError, tomllib.TOMLDecodeError):
     trust = {}
+try:
+    agents = updates.metadata()["agents"]
+    if not isinstance(agents, list) or not agents or not set(agents) <= {"codex", "claude", "generic"}:
+        raise ValueError("Invalid installed agent list")
+except (OSError, TypeError, ValueError, KeyError) as error:
+    sys.exit(f"Cannot verify agent registrations: {error}")
 for event, key in (("UserPromptSubmit", "user_prompt_submit"), ("Stop", "stop")):
-    for agent, config_path, command in (("Codex", ".codex/hooks.json", ".codex/hooks/commit.py"),
-                                        ("Claude", ".claude/settings.json", "git dai hook")):
-        file = ROOT / config_path
-        if not file.exists():
+    for agent, config_path, command in (
+        ("Codex", ".codex/hooks.json", 'python -I "$(git rev-parse --show-toplevel)/.codex/hooks/commit.py"'),
+        ("Claude", ".claude/settings.json", "git dai hook"),
+    ):
+        if agent.lower() not in agents:
             continue
-        config = json.loads(file.read_bytes()).get("hooks", {})
-        entries = [(i, j) for i, group in enumerate(config.get(event, []))
-                   for j, handler in enumerate(group["hooks"])
-                   if command in handler.get("command", "")]
-        if agent == "Codex" and ".codex/hooks/commit.py" in manifest:
-            report(f"{agent} {event} registered once", len(entries) == 1)
+        file = ROOT / config_path
+        try:
+            config = json.loads(file.read_bytes())["hooks"]
+            entries = [(i, j) for i, group in enumerate(config[event])
+                       for j, handler in enumerate(group["hooks"])
+                       if handler.get("type") == "command" and handler.get("command") == command]
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            entries = []
+        report(f"{agent} {event} registered once ({config_path})", len(entries) == 1)
+        if agent == "Codex" and entries:
             trusted = any(trust.get(f"{file}:{key}:{i}:{j}", {}).get("trusted_hash") for i, j in entries)
             report(f"{event} trust record (verify in /hooks)", trusted, True)
-        elif entries:
-            report(f"{agent} {event} registered once", len(entries) == 1)
     if CONFIG["diagnostics"]["enabled"]:
         log = state.LOCAL / "logs" / event
         report(f"{event} last event: " + (log.read_text() if log.exists() else "not observed"), log.exists(), True)

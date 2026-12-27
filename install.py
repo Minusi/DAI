@@ -133,6 +133,30 @@ def install(root, dry_run, agents, github=None):
             info["source_digest"] = development_digest(KIT.parent)
     plan(runtime / "update.json", (json.dumps(info, indent=2) + "\n").encode())
 
+    # Retire only files previously installed in the private runtime. Agent
+    # settings, shared hooks and files outside the manifest are never removed.
+    obsolete = {}
+    for key in sorted(previous.keys() - managed.keys()):
+        if not key.startswith(".harness/"):
+            continue
+        relative = key.removeprefix(".harness/")
+        file = runtime / relative
+        if (not relative or any(p in ("", ".", "..") for p in relative.split("/"))
+                or ":" in relative or "\\" in relative or not file.is_relative_to(runtime)
+                or relative in ("installed.json", "update.json") or file in pending):
+            sys.exit(f"Invalid previous runtime path: {key}")
+        data = read(file)
+        if file.exists():
+            if digest(data) != previous[key]:
+                sys.exit(f"Conflict. Edited obsolete file left intact: {file}")
+            obsolete[file] = data
+    for file, data in obsolete.items():
+        print("remove", file)
+        if not dry_run:
+            if read(file) != data:
+                sys.exit(f"Conflict. File changed during update: {file}")
+            file.unlink()
+
     for file, data in pending.items():
         print("write", file)
         if not dry_run:
@@ -147,7 +171,7 @@ def install(root, dry_run, agents, github=None):
                 file.chmod(file.stat().st_mode | 0o111)
         if not alias:
             git("config", "--local", "alias.dai", ALIAS)
-    print(f"DAI {version}: {len(pending)} files | Git hooks: {hooks}")
+    print(f"DAI {version}: {len(pending) + len(obsolete)} files | Git hooks: {hooks}")
     print("Review agent hooks, then run git dai doctor.")
 
 

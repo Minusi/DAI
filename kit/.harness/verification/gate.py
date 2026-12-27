@@ -18,6 +18,22 @@ def current():
     return Plan(settings.load(ROOT))
 
 
+CONFIG_FILES = (".dai.toml", ".dai/config.toml", ".dai/verification.toml")
+
+
+def tree_plan(tree):
+    """Resolve verification rules from the same immutable tree as the files."""
+    flat, nested, extra = CONFIG_FILES
+    names = git("ls-tree", "--name-only", "-z", tree, "--", *CONFIG_FILES).split("\0")[:-1]
+    if not names:
+        return None  # Installation with only local (untracked) settings.
+    if flat in names and nested in names:
+        raise ValueError("Conflicting DAI settings in commit")
+    data = {name: git("cat-file", "blob", f"{tree}:{name}").encode("utf-8") for name in names}
+    config = settings.parse(data.get(flat, data.get(nested, b"")), data.get(extra, b""))
+    return Plan(config) if settings.VERIFICATION_KEYS.intersection(config) else None
+
+
 def command(args):
     parser = argparse.ArgumentParser(prog="git dai verify")
     action = parser.add_mutually_exclusive_group()
@@ -47,15 +63,16 @@ def command(args):
         checks = plan.select(changes(), all_checks=opts.all, name=opts.name)
         print(" -> ".join(checks) or "No matching checks")
         return
-    runner.require_trust(plan)
     with candidate() as snap:
         runner.execute(plan, snap, plan.select(snap.paths, all_checks=opts.all, name=opts.name))
 
 
 def pre_commit():
-    plan = current()
-    if plan.enabled and plan.scope == "all" and not os.environ.get("DAI_VERIFIED_TREE"):
-        with candidate(staged=True) as snap:
+    if os.environ.get("DAI_VERIFIED_TREE"):
+        return  # DAI verifies the tree before commit and rechecks it in commit-msg.
+    with candidate(staged=True) as snap:
+        plan = tree_plan(snap.tree) or current()
+        if plan.enabled and plan.scope == "all":
             runner.execute(plan, snap, plan.select(snap.paths))
 
 
@@ -77,22 +94,32 @@ def require_message_hook():
         raise ValueError("Missing or modified commit-msg hook. Run git dai doctor.")
 
 
-def before_commit(session, record, files):
+def before_commit(session, record, files, status):
     plan = current()
     if record.get("verification") and record["verification"] != plan.digest:
         raise ValueError("Verification settings changed during this task. Review and start a new task.")
-    if not plan.enabled:
+    if not plan.enabled and not set(CONFIG_FILES).intersection(status):
         return {}
     if record.get("exhausted"):
         raise ValueError("Verification retry limit reached. Report failure and stop.")
-    runner.require_trust(plan)
-    require_message_hook()
     with candidate(files) as snap:
         if snap.base != record["head"]:
             raise ValueError("HEAD changed before verification")
+        tracked = tree_plan(snap.tree)
+        if tracked and tracked.digest != plan.digest:
+            raise ValueError("Verification settings differ from commit candidate")
+        if not plan.enabled:
+            return {}
+        require_message_hook()
+        selected = plan.select(snap.paths)
+        checkpoint = state.fingerprint(files) if selected else None
         try:
-            runner.execute(plan, snap, plan.select(snap.paths))
-        except (ValueError, OSError, subprocess.CalledProcessError):
+            runner.execute(plan, snap, selected)
+        except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            if checkpoint:
+                state.remember(session, record, files, checkpoint)
+            if isinstance(error, runner.TrustRequired):
+                raise
             failed = record.get("failures", 0) + 1
             record.update(failures=failed, exhausted=failed > plan.max_retries)
             state.save(session, record)

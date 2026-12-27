@@ -75,13 +75,14 @@ def display():
         print(report["error"])
 
 
-def require_trust(plan):
-    if not trusted(plan):
-        raise ValueError("Review commands and project code, then run git dai verify --trust")
+class TrustRequired(ValueError):
+    """A pending user decision does not consume the retry budget."""
 
 
 def execute(plan, snapshot, selected):
-    require_trust(plan)
+    if selected and not trusted(plan):
+        raise TrustRequired("Review commands and project code, then run git dai verify --trust")
+    STORE.mkdir(parents=True, exist_ok=True)
     folder = Path(mkdtemp(prefix="run-", dir=STORE))
     results = {}
     report = dict(time=datetime.now(timezone.utc).isoformat(), tree=snapshot.tree,

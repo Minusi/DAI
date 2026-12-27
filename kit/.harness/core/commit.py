@@ -76,6 +76,8 @@ def policy(session=None):
 
 def guard(snapshot, mode):
     current = head()
+    if snapshot.get("branch") is not None and snapshot["branch"] != git("branch", "--show-current").strip():
+        sys.exit("작업 중 브랜치가 변경되었습니다.")
     if snapshot["head"] != current:
         sys.exit("작업 중 HEAD가 변경되었습니다. 커밋 내역을 확인하세요.")
     git_dir = Path(git("rev-parse", "--absolute-git-dir").strip())
@@ -112,10 +114,12 @@ def commit(session):
     marker, options = guard(snapshot, args.mode)
     status = changes()
     files = [name.replace(os.sep, "/") for name in args.files]
+    protected = set(snapshot["exclude"]) - set(snapshot.get("retry_files", []))
     for name in files:
-        if name not in status or name in snapshot["exclude"]:
+        if name not in status or name in protected:
             sys.exit(f"기존 변경이거나 새 변경 파일이 아닙니다: {name}")
-    verified = gate.before_commit(args.session, snapshot, files)
+    os.utime(state.path(args.session))
+    verified = gate.before_commit(args.session, snapshot, files, status)
     if verified:
         guard(snapshot, args.mode)
     untracked = [name for name in files if status[name] == "??"]
@@ -124,4 +128,5 @@ def commit(session):
     # --only keeps unrelated staged changes out of the commit.
     result = git("commit", "--only", *options, "-m", args.message, "--", *files, extra_env=verified)
     marker.write_text(head() + "\n", encoding="ascii")
+    state.pending(args.session).unlink(missing_ok=True)
     print(result)

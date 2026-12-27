@@ -200,3 +200,91 @@ class Verification(test_commit.InstalledRepo):
         (self.repo / "file").touch()
         self.assertIn("settings changed", self.git("dai", "new", "--session", "job", "-m",
                                                    test_commit.TITLE, "--", "file", ok=False))
+
+    def test_fix_index_policy_over_unstaged_disable(self):
+        rules = self.configure(check("required", "from pathlib import Path; assert not Path('bad').exists()"),
+                               'scope="all"', split=True)
+        self.install()
+        self.git("add", ".")
+        self.git("commit", "-m", test_commit.TITLE)
+        rules.write_bytes(rules.read_bytes().replace(b"\n[verification]", b"\n[verification]\nenabled=false"))
+        (self.repo / "bad").touch()
+        self.git("add", "bad")
+        self.assertIn("FAILED", self.git("commit", "-m", test_commit.TITLE, ok=False))
+        self.git("dai", "begin", "task")
+        (self.repo / "new").touch()
+        self.git("dai", "new", "--session", "task", "-m", test_commit.TITLE, "--", "new", ok=False)
+
+    def test_fix_no_matches_need_no_trust(self):
+        self.configure(check("code", "raise SystemExit(1)", 'include=["**/*.cpp"]'),
+                       'scope="all"', trust=False)
+        self.install()
+        self.git("dai", "begin", "docs")
+        (self.repo / "readme").touch()
+        self.assertIn("SKIPPED", self.git("dai", "verify"))
+        self.git("dai", "new", "--session", "docs", "-m", test_commit.TITLE, "--", "readme")
+        (self.repo / "notes").touch()
+        self.git("add", "notes")
+        self.git("commit", "-m", test_commit.TITLE)
+        (self.repo / "code.cpp").touch()
+        self.git("add", "code.cpp")
+        self.assertIn("--trust", self.git("commit", "-m", test_commit.TITLE, ok=False))
+
+    def test_fix_resume_only_failed_paths(self):
+        self.configure(check("test", "from pathlib import Path; assert Path('a').read_text()=='fixed'"),
+                       "max_retries=0")
+        (self.repo / "user").touch()
+        self.git("dai", "begin", "job")
+        (self.repo / "a").write_text("wrong")
+        args = ("dai", "new", "--session", "job", "-m", test_commit.TITLE, "--")
+        self.assertIn("FAILED", self.git(*args, "a", ok=False))
+        self.git("dai", "end", "job")
+        self.git("dai", "begin", "job")
+        (self.repo / "a").write_text("fixed")
+        self.assertIn("기존 변경", self.git(*args, "user", ok=False))
+        self.git(*args, "a")
+        self.assertEqual(self.git("show", "HEAD:a"), "fixed")
+        self.assertEqual(self.git("ls-files"), "a")
+
+    def test_fix_resume_protects_intervening_user_edits(self):
+        self.configure(check("test", "raise SystemExit(1)"), "max_retries=0")
+        self.event("UserPromptSubmit")
+        (self.repo / "a").write_text("ai")
+        self.commit("new", "a", ok=False)
+        self.event("Stop")
+        (self.repo / "a").write_text("user")
+        self.event("UserPromptSubmit", 2)
+        self.assertIn("기존 변경", self.commit("new", "a", ok=False))
+        self.assertEqual((self.repo / "a").read_text(), "user")
+
+    def test_fix_partial_settings_commit_cannot_skip_check(self):
+        rules = self.configure(check("test", "pass"), split=True)
+        self.git("add", ".")
+        self.git("commit", "-m", test_commit.TITLE)
+        rules.write_bytes(rules.read_bytes().replace(b"\n[verification]", b"\n[verification]\nenabled=false"))
+        self.event("UserPromptSubmit")
+        config = self.repo / ".dai/config.toml"
+        config.write_bytes(config.read_bytes() + b"\n# unrelated\n")
+        self.assertIn("settings differ", self.commit("new", ".dai/config.toml", ok=False))
+
+    def test_fix_resume_rejects_user_staging(self):
+        self.configure(check("test", "raise SystemExit(1)"), "max_retries=0")
+        self.event("UserPromptSubmit")
+        (self.repo / "a").write_text("ai")
+        self.commit("new", "a", ok=False)
+        self.event("Stop")
+        self.git("add", "a")
+        self.event("UserPromptSubmit", 2)
+        self.assertIn("기존 변경", self.commit("new", "a", ok=False))
+        self.assertEqual(self.git("show", ":a"), "ai")
+
+    def test_fix_resume_after_trust_review(self):
+        self.configure(check("test", "pass"), trust=False)
+        self.event("UserPromptSubmit")
+        (self.repo / "a").touch()
+        self.assertIn("--trust", self.commit("new", "a", ok=False))
+        self.event("Stop", stop_hook_active=True)
+        self.git("dai", "verify", "--trust")
+        self.event("UserPromptSubmit", 2)
+        self.commit("new", "a")
+        self.assertEqual(self.git("ls-files"), "a")

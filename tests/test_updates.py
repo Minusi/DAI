@@ -191,6 +191,32 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         (self.runtime / "policies/commit.md").write_text("user edits")
         self.assertIn("Conflict", self.simulate("update", ok=False))
 
+    def test_fix_abandoned_session_does_not_block_update(self):
+        self.fixture("1.3.0")
+        self.simulate("begin", "abandoned")
+        session, = (self.repo / ".git/dai-state/sessions").glob("*.json")
+        self.assertIn("Active DAI sessions", self.simulate("update", ok=False))
+        os.utime(session, (1000000, 1000000))
+        self.simulate("update")
+        self.assertEqual(self.version(), "1.3.0")
+        self.assertTrue(session.exists())
+
+    def test_fix_remove_only_unmodified_obsolete_modules(self):
+        source = self.source / "kit/.harness/obsolete.py"
+        source.write_bytes(b"# original")
+        self.install_dev(local=True)
+        target = self.runtime / "obsolete.py"
+        source.unlink()
+        self.assertIn("obsolete.py", self.simulate("update", "--dry-run"))
+        self.assertTrue(target.exists())
+        target.write_bytes(b"# local")
+        self.assertIn("Conflict", self.simulate("update", ok=False))
+        self.assertEqual(target.read_bytes(), b"# local")
+        target.write_bytes(b"# original")
+        self.simulate("update")
+        self.assertFalse(target.exists())
+        deployment.inspect_runtime(self.runtime)
+
     def test_modes_and_pin(self):
         self.fixture()
         template = self.config.read_text(encoding="utf-8")

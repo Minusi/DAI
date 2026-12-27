@@ -1,4 +1,5 @@
 """Migration using the installed CLI and real Git indexes."""
+import sys
 import tomllib
 
 import test_commit
@@ -120,3 +121,28 @@ class Migration(test_commit.InstalledRepo):
         self.assertIn("test", settings["checks"])
         self.assertNotIn(b"[checks", self.main.read_bytes())
         self.assertIn("already", self.git("dai", "migrate"))
+
+    def test_fix_backup_survives_second_failure(self):
+        self.legacy()
+        original = self.flat.read_bytes()
+        (self.repo / ".git/hooks/commit-msg").write_text("modified")
+        code = """
+import runpy, sys
+from pathlib import Path
+from unittest.mock import patch
+rename = Path.rename
+def fail_restore(self, target):
+    if target == Path.cwd()/'.dai.toml':
+        raise PermissionError('restore blocked')
+    return rename(self, target)
+sys.argv = ['run.py', 'migrate']
+with patch.object(Path, 'rename', fail_restore):
+    runpy.run_path('.git/dai/run.py', run_name='__main__')
+"""
+        error = self.command(sys.executable, "-I", "-c", code, ok=False)
+        backup = self.repo / ".git/dai-state/migration-backup/.dai.toml"
+        self.assertIn("migration-backup", error)
+        self.assertEqual(backup.read_bytes(), original)
+        self.flat.write_bytes(original)
+        self.assertIn("migration-backup", self.git("dai", "migrate", ok=False))
+        self.assertEqual(backup.read_bytes(), original)

@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 
 RUNTIME = Path(__file__).resolve().parent
@@ -33,10 +34,22 @@ def exclusive():
         yield
 
 
+SESSION_IDLE_LIMIT = 24 * 60 * 60
+
+
 def busy():
     common = RUNTIME.parent
     trees = [common, *(common / "worktrees").glob("*")]
-    return any(any((tree / "dai-state/sessions").glob("*.json")) for tree in trees)
+    # Abandoned turns must not block updates forever. Leave snapshots intact.
+    cutoff = time.time() - SESSION_IDLE_LIMIT
+    for tree in trees:
+        for session in (tree / "dai-state/sessions").glob("*.json"):
+            try:
+                if session.stat().st_mtime >= cutoff:
+                    return True
+            except FileNotFoundError:
+                continue
+    return False
 
 
 def digest(data):

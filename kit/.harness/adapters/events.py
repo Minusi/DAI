@@ -38,8 +38,10 @@ def handle(event, agent="codex"):
     if name == "UserPromptSubmit":
         if active:
             turn = event.get("turn_id") or uuid.uuid4().hex
-            state.begin(session, turn, event.get("prompt") == REMINDER + context,
-                        plan.digest if plan.enabled else None)
+            snapshot = state.begin(session, turn, event.get("prompt") == REMINDER + context,
+                                   plan.digest if plan.enabled else None)
+            if snapshot.get("retry_files"):
+                context += "\n직전 검증 실패 파일은 같은 작업을 재개하는 경우에만 변경 내용을 검토하고 명시적으로 지정한다."
         if notice:
             context += f"\n{notice}"
             if agent != "cli":

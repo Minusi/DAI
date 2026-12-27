@@ -5,10 +5,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import tomllib
 
-from core import settings
+from core import settings, state
 import deployment
 from verification.plan import Plan
 
@@ -87,7 +86,32 @@ def prepare(root):
 def apply(root, before, after):
     folder = root / ".dai"
     changed = [path for path in before if before[path] != after[path]]
-    with TemporaryDirectory(dir=root, prefix=".dai-migrate-") as temp, ExitStack() as undo:
+    # Keep originals outside automatic temp cleanup, including on a failed rollback.
+    backup = state.LOCAL / "migration-backup"
+    if backup.exists() or backup.is_symlink():
+        raise ValueError(f"Previous migration recovery pending: {backup}")
+    backup.mkdir(parents=True)
+    try:
+        write_and_check(root, folder, backup, before, after, changed)
+    except BaseException as error:
+        if any(backup.iterdir()):
+            raise ValueError(f"Restore incomplete. Recover original settings from {backup}: {error}") from error
+        backup.rmdir()
+        raise
+    for path in changed:
+        if before[path] is not None:
+            (backup / path.name).unlink()
+    backup.rmdir()
+
+
+def restore(saved, destination):
+    if destination.exists() or destination.is_symlink():
+        raise ValueError(f"Restore path occupied: {destination}")
+    saved.rename(destination)
+
+
+def write_and_check(root, folder, backup, before, after, changed):
+    with ExitStack() as undo:
         if not folder.exists():
             folder.mkdir()
             undo.callback(folder.rmdir)
@@ -96,18 +120,18 @@ def apply(root, before, after):
                 continue
             if path.is_symlink() or path.read_bytes() != before[path]:
                 raise ValueError(f"Settings changed during migration: {path}")
-            saved = Path(temp) / path.name
+            saved = backup / path.name
             path.rename(saved)
-            undo.callback(saved.rename, path)
+            undo.callback(restore, saved, path)
         for path in changed:
             if after[path] is None:
                 continue
             with path.open("xb") as file:
                 undo.callback(path.unlink, missing_ok=True)
                 file.write(after[path])
-            saved = Path(temp) / path.name
+            saved = backup / path.name
             if path == folder / "config.toml" and not saved.exists():
-                saved = Path(temp) / ".dai.toml"
+                saved = backup / ".dai.toml"
             if saved.exists():
                 shutil.copymode(saved, path)
         if settings.load(root) != settings.parse(after[folder / "config.toml"],

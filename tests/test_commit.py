@@ -56,6 +56,41 @@ class InstalledRepo(unittest.TestCase):
 
 
 class HookTests(InstalledRepo):
+    def test_fix_doctor_detects_missing_agent_hooks(self):
+        self.install("--agent", "codex", "--agent", "claude")
+        for relative in (".codex/hooks.json", ".claude/settings.json"):
+            path = self.repo / relative
+            original = path.read_bytes()
+            path.unlink()
+            result = subprocess.run(["git", "dai", "doctor"], cwd=self.repo, env=self.env,
+                                    capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(relative, result.stdout.decode())
+            path.write_text('{"hooks":{}}')
+            self.git("dai", "doctor", ok=False)
+            path.write_bytes(original)
+        self.git("dai", "doctor")
+
+    def test_fix_disabled_skip_local_reads(self):
+        config = self.repo / ".dai/config.toml"
+        config.write_bytes(config.read_bytes().replace(b'mode = "auto"', b'mode = "disabled"'))
+        code = """
+import runpy, sys
+from pathlib import Path
+msg = Path('.git/msg')
+msg.write_text('[test][hook] message')
+reads = []
+def audit(event, args):
+    if event == 'open' and Path(str(args[0])).name in ('VERSION', 'install.py', 'commit.md'):
+        reads.append(str(args[0]))
+sys.addaudithook(audit)
+sys.argv=['run.py','check',str(msg)]
+runpy.run_path('.git/dai/run.py', run_name='__main__')
+assert not reads, reads
+"""
+        self.command(sys.executable, "-I", "-c", code)
+        self.assertNotIn("Latest:", self.git("dai", "version"))
+
     def test_titles_and_editor(self):
         msg = self.repo / ".git" / "message"
         msg.touch()
