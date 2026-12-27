@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python -I .harness/run.py check "$1"
+exec python -I "$(git rev-parse --git-common-dir)/dai/run.py" check "$1"

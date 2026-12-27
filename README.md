@@ -1,57 +1,66 @@
 # DAI
 
-로컬 Codex와 Git에 프로젝트별 커밋 규칙을 설치한다. 게임 엔진이나 빌드 도구에는 의존하지 않는다.
-`kit/`에 배포 원본이 있고 설치본은 DAI 저장소가 없어도 동작한다.
+Git 커밋 규칙을 공통으로 쓰고 AI 에이전트에 맞는 훅만 추가한다. Git과 Python 3.11 이상이 필요하다.
+셸에서 `python`과 `git`을 모두 실행할 수 있어야 한다.
 
-## 설치와 업데이트
+## 설치
 
-Git과 Python 3.11 이상이 필요하다. Git과 Codex 모두 `python`으로 같은 환경을 실행할 수 있어야 한다.
-DAI 루트에서 대상 Git 저장소의 최상위 경로를 지정한다.
+DAI 루트에서 대상 저장소의 루트 경로를 지정한다.
 
-```powershell
-python -I install.py "C:\work\my-project" --dry-run
-python -I install.py "C:\work\my-project"
+```sh
+python -I install.py /path/to/project --agent codex --dry-run
+python -I install.py /path/to/project --agent codex
 ```
 
-1. 대상 프로젝트에서 `git status`와 변경 내용을 확인한다. 설치기는 커밋하거나 push하지 않는다.
-2. Codex CLI의 `/hooks`에서 `UserPromptSubmit`과 `Stop`의 소스와 명령을 검토하고 신뢰한다.
-3. 새 로컬 세션에서 설명 요청을 한 번 보낸 뒤 대상 프로젝트에서 `python -I .harness/doctor.py`를 실행한다.
-   두 이벤트의 최근 시각이 나오면 호출 기록이 있는 것이다. 현재 세션 기록은 요청 처리 중에만 존재한다.
-   신뢰 항목의 존재와 현재 명령의 실제 신뢰 상태는 다를 수 있으므로 후자는 `/hooks`에서 확인한다.
-4. 실행 코드와 정책, 훅을 프로젝트에 함께 커밋한다. 새로 복제한 환경은 설치기를 다시 실행하거나
-   기존 Git 훅이 없는 경우 `git config --local core.hooksPath .githooks`를 설정하고 Codex 훅을 신뢰한다.
+| 옵션 | Git으로 공유할 파일 | 자동 호출 |
+| --- | --- | --- |
+| `--agent generic` | `.dai.toml` | Git 훅 |
+| `--agent codex` (기본) | 공통 설정과 `.codex/hooks.json`, `.codex/hooks/commit.py` | Git, 로컬 Codex |
+| `--agent claude` | 공통 설정과 `.claude/settings.json` | Git, Claude Code |
 
-새 버전도 동일한 명령으로 설치한다. 관리 파일이 마지막 설치 이후 바뀌면 덮어쓰기 전에 중단한다.
-설정과 정책은 처음에만 복사한다. 삭제되거나 이름이 바뀐 과거 버전의 파일은 자동으로 지우지 않는다.
+여러 에이전트를 사용하면 `--agent codex --agent claude`처럼 함께 지정한다.
+설치 후 대상 프로젝트에서 `git dai doctor`로 확인한다. 에이전트에서 훅을 검토하고 신뢰한 뒤 새 세션을 시작한다.
+Codex의 경우 `/hooks`에서 상태를 확인한다. 진단 결과의 시간은 해당 작업 트리에서 관측한 마지막 이벤트 기준이다.
+
+**새로 복제하면 한 번 다시 설치해야 한다.** 실행 코드와 설치 파일 목록은 Git 공용 디렉터리의 `dai/`에,
+세션 기록과 최근 실행 시각은 각 작업 트리의 Git 디렉터리 내 `dai-state/`에 저장한다.
+저장소 로컬에만 `git dai` 별칭과 메시지 훅 두 개를 설치한다. 기존 훅 경로를 변경하지 않는다.
+별칭이나 같은 이름의 훅이 충돌하면 덮어쓰지 않는다. 사용자 지정 훅 경로를 Git에서 추적하면 실행 파일 두 개도 변경 목록에 보일 수 있다.
+
+업데이트할 때는 처음과 같은 옵션으로 설치기를 실행한다. 관리 파일을 직접 수정했다면 충돌을 먼저 해결한다.
+기존 프로젝트 설정, 다른 도구의 훅과 Git 속성은 유지한다. 선택하지 않은 에이전트 파일은 삭제하지 않는다.
+
+## 다른 에이전트 연결
+
+작업 전에 고유한 작업 ID로 시작하고, 변경 내용을 검토한 뒤 해당 작업의 파일 경로만 지정한다.
+시작 명령이 출력한 정책을 에이전트에 전달한다.
+
+```sh
+git dai begin task-42
+git dai new --session task-42 -m "[문서][설치] 설치 절차 수정" -- README.md
+git dai end task-42
+```
+
+피드백으로 직전 작업을 보완할 때는 `new` 대신 `amend`를 쓴다.
+작업 후 변경이 남아 있으면 `end`가 재확인을 요청한다.
+`UserPromptSubmit`과 `Stop` 이벤트를 JSON으로 전달할 수 있는 도구는 `git dai hook`을 호출할 수도 있다.
+입력에는 `hook_event_name`, `session_id`가 필요하다. 출력의 `additionalContext`와 `decision`을 호출 측에서 처리한다.
 
 ## 프로젝트 설정
 
-- `.harness/config.toml`에서 자동 커밋과 amend, 제목 형식, 파트, 예시, 진단 기록을 설정한다.
-  `{part}`, `{category}`, `{summary}`를 각각 한 번씩 쓰고 요약으로 끝낸다.
-  예를 들어 `[{part}][{category}] {summary}` 또는 `{part}({category}) {summary}`를 쓸 수 있다.
-  `language`는 AI 작성 지침이다. Git은 형식과 선택적으로 파트 목록을 검사한다.
-- `.harness/policies/commit.md`에서 팀의 판단 기준을 바꾼다. 사용자 요청 시 Codex에 전달된다.
-- `commit.enabled = false`는 DAI의 자동 커밋과 제목 검증을 모두 끈다.
-  `commit.auto_commit = false`는 자동 커밋만 끈다.
-- `.harness-local/`은 Git에서 제외한다. 세션별로 시작 HEAD와 기존 변경 경로를 기록한다.
-  진단 로그에는 각 이벤트의 마지막 시각만 남긴다.
+`.dai.toml`에서 자동 커밋, amend, 제목 형식, 파트, 예시, 진단 기록을 설정한다.
+제목에 `{part}`, `{category}`, `{summary}`를 각각 한 번씩 쓰고 요약으로 끝낸다.
+`language`는 AI 작성 지침이다. Git은 형식과 선택적으로 파트 목록을 검사한다.
+`commit.enabled = false`는 자동 커밋과 제목 검증을 모두 끈다.
+`commit.auto_commit = false`는 자동 커밋만 끈다.
 
-## 동작 및 제한
-
-- Codex가 변경 내용을 검토하고 `python -I .harness/run.py new -m "[문서][설치] 설치 절차 수정" -- README.md`처럼
-  파일을 지정한다. 피드백으로 직전 작업을 보완할 때는 `amend`를 쓴다.
-  작업 시작 전 변경된 파일은 통째로 제외한다. 작업 중 같은 파일에 사용자 수정이 섞이면 AI가 직접 확인해 제외해야 한다.
-- 해당 작업 도중 HEAD가 바뀌거나 병합 등이 진행 중이면 커밋을 중단한다.
-  자동 amend는 이 작업 트리의 마지막 하네스 커밋에 한정한다. 로컬 원격 추적 브랜치나 태그에 포함된 커밋은 거부한다.
-  서버에만 있는 push는 감지할 수 없다. 수동 Git 명령에는 AI용 보호 조건이 적용되지 않는다.
-- 제목 검증은 일반 커밋뿐 아니라 Git이 훅을 호출하는 병합과 되돌리기에도 적용한다.
-  종료 시 새 미커밋 파일이 있으면 한 번 재확인을 요청한다.
-- 기본 Git 훅 폴더가 비었으면 `.githooks`를 연결한다. 다른 훅이 있으면 활성 폴더에 두 실행 파일만 추가한다.
-  `.git/hooks`에 설치된 파일과 Git 설정은 복제되지 않는다. 기존 동명 훅, 외부 공유 폴더,
-  Husky 관리 폴더가 충돌하면 자동 설치를 멈추므로 해당 훅 관리자에서 두 실행 파일을 직접 연동한다.
+시작 전에 변경된 파일은 통째로 제외한다. 작업 중 같은 파일에 사용자 변경이 섞였는지는 직접 확인해야 한다.
+HEAD가 바뀌거나 병합 등이 진행 중이면 자동 커밋을 중단한다. 자동 amend는 해당 작업 트리의 마지막 DAI 커밋에 한정한다.
+원격 추적 브랜치나 태그에 포함된 커밋은 거부한다. 로컬에서 확인할 수 없는 push는 감지하지 못한다.
+수동 Git 명령에는 AI용 보호 조건이 적용되지 않는다.
 
 ## 개발
 
-공통 처리 코드는 `kit/.harness/core/`, Codex 연동은 `kit/.harness/adapters/`에 있다.
-`python -I tests/test_commit.py`로 임시 저장소에서 설치, 검증, 사용자 변경 보호와 세션 격리를 테스트한다.
-실제 Codex 세션에서 훅을 호출하는 검증은 별도로 한다.
+공통 코드와 정책은 `kit/.harness/`에서 관리한다. 설치본이 DAI 원본 경로에 의존하지 않으므로 수정 후 다시 설치한다.
+`python -I tests/test_commit.py`로 임시 저장소에서 설치와 커밋, 세션 격리, 에이전트 이벤트 처리를 검증한다.
+실제 에이전트가 훅을 호출하는지는 별도로 확인한다.

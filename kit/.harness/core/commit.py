@@ -10,8 +10,8 @@ import tomllib
 from core import state
 from core.git import ROOT, changes, git, head
 
-BASE = ROOT / ".harness"
-CONFIG = tomllib.loads((BASE / "config.toml").read_text(encoding="utf-8"))
+BASE = Path(__file__).resolve().parents[1]
+CONFIG = tomllib.loads((ROOT / ".dai.toml").read_text(encoding="utf-8"))
 COMMIT = CONFIG["commit"]
 MESSAGE = COMMIT["message"]
 FORMAT = MESSAGE["format"]
@@ -57,15 +57,16 @@ def message_hook(mode, file):
     validate(data.decode("utf-8").partition("\n")[0])
 
 
-def policy():
+def policy(session=None):
     if not COMMIT["enabled"] or not COMMIT["auto_commit"]:
         return "이 프로젝트에서 자동 커밋과 자동 amend는 꺼져 있다."
+    extra = f" --session {session}" if session else ""
     parts = ", ".join(MESSAGE["suggested_parts"])
     kind = "권장" if MESSAGE["allow_custom_parts"] else "허용"
     modes = "직전 작업 피드백은 new 대신 amend를 쓸 수 있다." if COMMIT["auto_amend"] else "amend를 사용하지 않는다."
     return (
         (BASE / "policies/commit.md").read_text(encoding="utf-8")
-        + f'\n루트에서 python -I .harness/run.py new -m "{DISPLAY}" -- 파일경로 ... 를 사용한다.\n'
+        + f'\n루트에서 git dai new{extra} -m "{DISPLAY}" -- 파일경로 ... 를 사용한다.\n'
         + f'{kind} 파트는 {parts}이다. 제목 언어는 {MESSAGE["language"]}다. {modes}'
     )
 
@@ -76,12 +77,13 @@ def commit(session):
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["new", "amend"])
     parser.add_argument("-m", "--message", required=True)
+    parser.add_argument("--session", default=session)
     parser.add_argument("files", nargs="+")
     args = parser.parse_intermixed_args()
     validate(args.message.partition("\n")[0])
-    snapshot = state.read(session) if session else {}
+    snapshot = state.read(args.session) if args.session else {}
     if not snapshot:
-        sys.exit("작업 시작 기록이 없습니다. python -I .harness/doctor.py 로 확인하세요.")
+        sys.exit("작업 시작 기록이 없습니다. git dai doctor 로 확인하세요.")
     if args.mode == "amend" and not COMMIT["auto_amend"]:
         sys.exit("자동 amend가 비활성화되어 있습니다.")
     current = head()

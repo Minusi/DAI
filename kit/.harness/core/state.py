@@ -3,10 +3,11 @@ import hashlib
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 
-from core.git import ROOT, changes, head
+from core.git import changes, git, head
 
-LOCAL = ROOT / ".harness-local"
+LOCAL = Path(git("rev-parse", "--absolute-git-dir").strip()) / "dai-state"
 
 
 def path(session):

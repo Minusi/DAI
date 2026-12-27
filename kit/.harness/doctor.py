@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.git import ROOT, git
 from core.commit import CONFIG, EXAMPLE, validate
 from core import state
-from adapters.codex import session_id
+from adapters.events import session_id
 
 errors = []
 
@@ -27,29 +27,44 @@ report("Git root", Path(git("rev-parse", "--show-toplevel").strip()).resolve() =
 validate(EXAMPLE)
 report("Commit format: " + EXAMPLE, True)
 hooks = ROOT / git("rev-parse", "--git-path", "hooks").strip()
-manifest = json.loads((ROOT / ".harness/installed.json").read_bytes())
-for name, digest in manifest["files"].items():
-    file = hooks / Path(name).name if name.startswith(".githooks/") else ROOT / name
+runtime = Path(__file__).resolve().parent
+manifest = json.loads((runtime / "installed.json").read_bytes())
+for name, digest in manifest.items():
+    if name.startswith(".githooks/"):
+        file = hooks / Path(name).name
+    elif name.startswith(".harness/"):
+        file = runtime / name.removeprefix(".harness/")
+    else:
+        file = ROOT / name
     valid = file.is_file() and hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == digest
-    report(str(file), valid and (not name.startswith(".githooks/") or os.access(file, os.X_OK)))
+    if name.startswith(".githooks/"):
+        valid = valid and os.access(file, os.X_OK)
+    if not valid:
+        report(str(file), False)
+report("Installed files", not errors)
 
-file = ROOT / ".codex/hooks.json"
-config = json.loads(file.read_bytes())["hooks"] if file.exists() else {}
 home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 try:
     trust = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get("hooks", {}).get("state", {})
 except (OSError, tomllib.TOMLDecodeError):
     trust = {}
 for event, key in (("UserPromptSubmit", "user_prompt_submit"), ("Stop", "stop")):
-    entries = [(i, j) for i, group in enumerate(config.get(event, []))
-               for j, handler in enumerate(group["hooks"])
-               if ".codex/hooks/commit.py" in handler.get("command", "")]
-    report(f"{event} registered once", len(entries) == 1)
-    trusted = any(trust.get(f"{file}:{key}:{i}:{j}", {}).get("trusted_hash") for i, j in entries)
-    report(f"{event} trust record (verify current status in /hooks)", trusted, True)
+    for agent, config_path, command in (("Codex", ".codex/hooks.json", ".codex/hooks/commit.py"),
+                                        ("Claude", ".claude/settings.json", "git dai hook")):
+        file = ROOT / config_path
+        if not file.exists():
+            continue
+        config = json.loads(file.read_bytes()).get("hooks", {})
+        entries = [(i, j) for i, group in enumerate(config.get(event, []))
+                   for j, handler in enumerate(group["hooks"])
+                   if command in handler.get("command", "")]
+        if agent == "Codex" and ".codex/hooks/commit.py" in manifest:
+            report(f"{agent} {event} registered once", len(entries) == 1)
+            trusted = any(trust.get(f"{file}:{key}:{i}:{j}", {}).get("trusted_hash") for i, j in entries)
+            report(f"{event} trust record (verify in /hooks)", trusted, True)
+        elif entries:
+            report(f"{agent} {event} registered once", len(entries) == 1)
     if CONFIG["diagnostics"]["enabled"]:
         log = state.LOCAL / "logs" / event
         report(f"{event} last event: " + (log.read_text() if log.exists() else "not observed"), log.exists(), True)
-if session_id():
-    report("Active snapshot for this Codex thread", state.path(session_id()).exists(), True)
 sys.exit(bool(errors))

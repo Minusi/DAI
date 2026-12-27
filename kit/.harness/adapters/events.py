@@ -1,4 +1,7 @@
+"""Translate Codex, Claude Code and explicit CLI events to the same work cycle."""
+import hashlib
 import os
+import uuid
 
 from core import state
 from core.commit import COMMIT, CONFIG, policy
@@ -11,23 +14,26 @@ def session_id():
     return os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID")
 
 
-def handle(event):
+def handle(event, agent="codex"):
     name = event["hook_event_name"]
     if name not in ("UserPromptSubmit", "Stop"):
         return {}
-    session, turn = event["session_id"], event["turn_id"]
+    session = event["session_id"]
+    if agent == "hook":
+        session = "hook-" + hashlib.sha256(session.encode()).hexdigest()[:24]
+    context = policy(None if agent == "codex" else session)
     active = COMMIT["enabled"] and COMMIT["auto_commit"]
     result = {}
     if name == "UserPromptSubmit":
-        context = policy()
         if active:
+            turn = event.get("turn_id") or uuid.uuid4().hex
             state.begin(session, turn, event.get("prompt") == REMINDER + context)
         result = {"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}
     else:
         snapshot = state.read(session)
-        if snapshot.get("turn") == turn:
+        if snapshot and event.get("turn_id", snapshot["turn"]) == snapshot["turn"]:
             if active and not event.get("stop_hook_active") and changes().keys() - set(snapshot["exclude"]):
-                result = {"decision": "block", "reason": REMINDER + policy()}
+                result = {"decision": "block", "reason": REMINDER + context}
             else:
                 state.path(session).unlink(missing_ok=True)
     if CONFIG["diagnostics"]["enabled"]:

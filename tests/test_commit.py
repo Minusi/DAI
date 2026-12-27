@@ -11,7 +11,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ".harness/run.py"
+SCRIPT = ".codex/hooks/commit.py"
 TITLE = "[문서][탄막] 탄막 프레임워크 내용 수정"
 
 
@@ -78,7 +78,7 @@ class HookTests(unittest.TestCase):
         other_temp = self.repo.parent / "tool temp"
         other_temp.mkdir()
         self.env.update(TEMP=str(other_temp), TMP=str(other_temp), TMPDIR=str(other_temp))
-        self.assertNotIn(".harness-local", self.git("status", "--porcelain"))
+        self.assertNotIn("sessions/", self.git("status", "--porcelain"))
         self.assertIn("기존 변경", self.commit("new", "user.txt", ok=False))
         item = "src/탄막 [1].txt"
         (self.repo / item).write_text("first")
@@ -122,7 +122,7 @@ class HookTests(unittest.TestCase):
 
 
     def test_updates_preserve_customizations_and_conflicts(self):
-        settings = self.repo / ".harness/config.toml"
+        settings = self.repo / ".dai.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "[{part}][{category}] {summary}", "{part}({category}) {summary}"), encoding="utf-8")
         other = self.repo / ".codex/hooks.json"
@@ -145,18 +145,17 @@ class HookTests(unittest.TestCase):
         self.session = uuid.uuid4().hex
         self.event("UserPromptSubmit", 2)
         self.event("Stop", 2)
-        active = list((self.repo / ".harness-local/sessions").glob("*.json"))
+        active = list((self.repo / ".git/dai-state/sessions").glob("*.json"))
         self.assertEqual(len(active), 1)
         self.session = previous
         self.event("Stop")
         self.assertFalse(active[0].exists())
-        for log in (self.repo / ".harness-local/logs").iterdir():
+        for log in (self.repo / ".git/dai-state/logs").iterdir():
             self.assertNotIn("private-text", log.read_text())
-        report = self.command(sys.executable, "-I", ".harness/doctor.py")
+        report = self.command(sys.executable, "-I", SCRIPT, "doctor")
         self.assertIn("[PASS] Stop last event:", report)
 
     def test_existing_pre_push_survives(self):
-        self.git("config", "--unset", "core.hooksPath")
         folder = self.repo / ".git/hooks"
         folder.mkdir(exist_ok=True)
         hook = folder / "pre-push"
@@ -183,13 +182,13 @@ class HookTests(unittest.TestCase):
         self.assertEqual(ignore.read_bytes(), b"build/")
         self.command(*cmd)
         self.assertIn("0 files", self.command(*cmd))
-        self.assertEqual(ignore.read_text().splitlines(), ["build/", "/.harness-local/"])
+        self.assertEqual(ignore.read_bytes(), b"build/")
         handlers = json.loads(config.read_bytes())["hooks"]["Stop"]
         self.assertEqual(len(handlers), 2)
         self.assertEqual(handlers[0], hook)
 
     def test_amend_disabled_and_existing_files_preserved(self):
-        settings = self.repo / ".harness/config.toml"
+        settings = self.repo / ".dai.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "auto_amend = true", "auto_amend = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
@@ -204,13 +203,53 @@ class HookTests(unittest.TestCase):
         self.assertEqual(item.read_text(), "v2")
 
     def test_disabled_automation(self):
-        file = self.repo / ".harness/config.toml"
+        file = self.repo / ".dai.toml"
         file.write_text(file.read_text(encoding="utf-8").replace(
             "auto_commit = true", "auto_commit = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
         (self.repo / "notes.md").write_text("work")
         self.commit("new", "notes.md", ok=False)
         self.assertEqual(self.event("Stop"), {})
+
+    def test_generic_and_claude_without_codex(self):
+        project = self.repo.parent / "generic project"
+        project.mkdir()
+        self.repo = project
+        self.git("init", "-q")
+        self.git("config", "user.name", "DAI")
+        self.git("config", "user.email", "test@example.invalid")
+        self.install("--agent", "generic")
+        self.assertEqual(self.git("ls-files", "--others"), ".dai.toml")
+        self.assertIn("git dai new --session test1", self.git("dai", "begin", "test1"))
+        item = project / "notes.txt"
+        item.write_text("first")
+        self.git("dai", "new", "--session", "test1", "-m", TITLE, "--", item.name)
+        self.git("dai", "end", "test1")
+        self.install("--agent", "claude")
+        self.assertFalse((project / ".codex").exists())
+        handlers = json.loads((project / ".claude/settings.json").read_bytes())["hooks"]
+
+        def send(event):
+            cmd = handlers[event][0]["hooks"][0]["command"]
+            self.assertEqual(cmd, "git dai hook")
+            data = json.dumps({"session_id": "abc123", "hook_event_name": event}).encode()
+            return json.loads(self.command(*cmd.split(), cwd=project, data=data))
+
+        context = send("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+        session = context.split("--session ")[1].split()[0]
+        item.write_text("second")
+        self.git("dai", "amend", "--session", session, "-m", TITLE, "--", item.name)
+        self.assertEqual(send("Stop"), {})
+        self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
+        self.assertIn("Claude Stop registered once", self.git("dai", "doctor"))
+
+    def test_only_three_project_files(self):
+        self.event("UserPromptSubmit")
+        self.event("Stop")
+        self.assertEqual(set(self.git("ls-files", "--others").splitlines()),
+                         {SCRIPT, ".dai.toml", ".codex/hooks.json"})
+        self.assertTrue((self.repo / ".git/hooks/commit-msg").is_file())
+        self.assertIn("0 files", self.install())
 
 
 if __name__ == "__main__":
