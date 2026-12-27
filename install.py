@@ -10,6 +10,7 @@ import sys
 KIT = Path(__file__).resolve().parent / "kit"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / ".harness"))
+from core import settings
 from updates import release
 from github_release import repository
 
@@ -83,19 +84,26 @@ def install(root, dry_run, agents, github=None):
         if current != data:
             pending[target] = data
 
+    try:
+        primary = settings.primary(root)
+        config = settings.load(root) if primary.exists() else {}
+        pre_commit = config.get("verification", {}).get("scope") == "all"
+    except (ValueError, AttributeError) as error:
+        sys.exit(f"Invalid DAI settings: {error}")
+
     for source in sorted(KIT.rglob("*")):
         if not source.is_file() or "__pycache__" in source.parts:
             continue
         name = source.relative_to(KIT).as_posix()
         data = source.read_bytes().replace(b"\r\n", b"\n")
         if name == ".harness/config.toml":
-            settings = root / ".dai.toml"
-            if not settings.exists():
-                plan(settings, data)
+            if not primary.exists():
+                plan(primary, data)
         elif name.startswith(".harness/"):
             plan(runtime / name.removeprefix(".harness/"), data, name)
         elif name.startswith(".githooks/"):
-            plan(hooks / source.name, data, name)
+            if source.name != "pre-commit" or pre_commit or name in previous:
+                plan(hooks / source.name, data, name)
         elif name == ".codex/hooks/commit.py" and "codex" in agents:
             plan(root / name, data, name)
 
@@ -124,8 +132,10 @@ def install(root, dry_run, agents, github=None):
             file.write_bytes(data)
     if not dry_run:
         if os.name != "nt":
-            for name in ("commit-msg", "prepare-commit-msg"):
-                file = hooks / name
+            for name in managed:
+                if not name.startswith(".githooks/"):
+                    continue
+                file = hooks / Path(name).name
                 file.chmod(file.stat().st_mode | 0o111)
         if not alias:
             git("config", "--local", "alias.dai", ALIAS)

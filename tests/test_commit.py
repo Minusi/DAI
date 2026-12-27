@@ -16,7 +16,7 @@ SCRIPT = ".codex/hooks/commit.py"
 TITLE = "[문서][탄막] 탄막 프레임워크 내용 수정"
 
 
-class HookTests(unittest.TestCase):
+class InstalledRepo(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="git hooks ")
         self.addCleanup(temp.cleanup)
@@ -54,6 +54,8 @@ class HookTests(unittest.TestCase):
     def commit(self, mode, *files, ok=True):
         return self.command(sys.executable, "-I", SCRIPT, mode, "-m", TITLE, "--", *files, ok=ok)
 
+
+class HookTests(InstalledRepo):
     def test_titles_and_editor(self):
         msg = self.repo / ".git" / "message"
         msg.touch()

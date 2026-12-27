@@ -10,6 +10,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.git import ROOT, git
 from core.commit import CONFIG, EXAMPLE, validate
+from verification import runner
+from verification.plan import Plan
 from core import state
 from adapters.events import session_id
 import updates
@@ -44,6 +46,17 @@ for name, digest in manifest.items():
     if not valid:
         report(str(file), False)
 report("Installed files", not errors)
+try:
+    plan = Plan(CONFIG)
+except ValueError as error:
+    sys.exit(f"Invalid verification: {error}")
+if plan.enabled:
+    report(f"Verification settings ({len(plan.checks)} checks, scope={plan.scope})", True)
+    report("Verification trust (review git dai verify --list)", runner.trusted(plan), True)
+    if plan.scope == "all":
+        report("Pre-commit integration (rerun installer)", ".githooks/pre-commit" in manifest)
+else:
+    report("Verification disabled", True)
 
 home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 try:

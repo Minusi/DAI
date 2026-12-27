@@ -11,6 +11,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from verification import gate
 from adapters import events
 from core import commit
 from core.git import ROOT
@@ -21,6 +22,10 @@ if __name__ == "__main__":
         args = sys.argv[1:]
         if not args or args == ["hook"]:
             print(json.dumps(events.handle(json.load(sys.stdin.buffer), "hook" if args else "codex")))
+        elif args[0] == "verify":
+            gate.command(args[1:])
+        elif args == ["pre-commit"]:
+            gate.pre_commit()
         elif args == ["doctor"]:
             runpy.run_path(str(Path(__file__).with_name("doctor.py")))
         elif args == ["version"]:
@@ -39,8 +44,12 @@ if __name__ == "__main__":
         elif sys.argv[1] in ("hint", "check"):
             if args[0] == "check" and (notice := updates.notice()):
                 print(notice, file=sys.stderr)
+            if args[0] == "check":
+                gate.check_index()
             commit.message_hook(sys.argv[1], Path(sys.argv[2]))
         else:
             commit.commit(events.session_id())
+    except (ValueError, OSError) as error:
+        sys.exit(f"DAI: {error}")
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)

@@ -1,6 +1,6 @@
 # DAI
 
-Git 커밋 규칙을 공통으로 쓰고 AI 에이전트에 맞는 훅만 추가한다. Git과 Python 3.11 이상이 필요하다.
+프로젝트별 작업 검증과 Git 커밋 규칙을 여러 AI 에이전트에서 공유한다. Git과 Python 3.11 이상이 필요하다.
 셸에서 `python`과 `git`을 모두 실행할 수 있어야 한다.
 
 ## 설치
@@ -54,7 +54,7 @@ mode = "auto"
 channel = "stable"
 check_interval_hours = 6
 # channel = "pinned"로 설정한 경우에만 아래 값을 추가한다.
-# version = "0.2.0"
+# version = "0.3.0"
 ```
 
 기존 프로젝트에 이 섹션이 없으면 위 기본값을 사용한다. 마지막 확인 후 **6시간이 지난 다음 작업 시작 시**
@@ -122,6 +122,99 @@ HEAD가 바뀌거나 병합 등이 진행 중이면 자동 커밋을 중단한�
 원격 추적 브랜치나 태그에 포함된 커밋은 거부한다. 로컬에서 확인할 수 없는 push는 감지하지 못한다.
 수동 Git 명령에는 AI용 보호 조건이 적용되지 않는다.
 
+## 작업 검증
+
+검증 설정이 없으면 기존 커밋 흐름을 유지한다. 아래 예시는 Python 프로젝트에서 문법을 확인한 뒤 테스트를 실행한다.
+프로젝트의 `.dai.toml`에 추가하고 실제 테스트 경로와 명령에 맞춰 수정한다.
+
+```toml
+[verification]
+enabled = true
+scope = "dai"
+max_retries = 3
+fail_fast = true
+
+[checks.syntax]
+command = "python"
+args = ["-I", "-m", "compileall", "-q", "src"]
+include = ["src/**/*.py"]
+exclude = ["src/generated/**"]
+timeout = 60
+
+[checks.test]
+command = "python"
+args = ["-I", "-m", "unittest", "discover", "-s", "tests"]
+working_directory = "."
+include = ["**/*.py", "pyproject.toml"]
+depends_on = ["syntax"]
+timeout = 300
+required = true
+```
+
+언리얼 프로젝트에서 기존 빌드 스크립트를 호출하려면 다음과 같은 검사를 정의한다.
+스크립트는 저장소에 포함하고 실패할 때 0이 아닌 종료 코드를 반환해야 한다.
+
+```toml
+[checks.build]
+command = "powershell.exe"
+args = ["-NoProfile", "-File", "Scripts/Build.ps1"]
+include = ["**/*.cpp", "**/*.h", "**/*.cs", "**/*.uproject", "**/*.uplugin", "Scripts/Build.ps1"]
+timeout = 900
+```
+
+설정이 길어지면 `.dai.toml`을 `.dai/config.toml`로 옮길 수 있다. 기본 설정 파일은 하나만 둔다.
+어느 쪽이든 검증 섹션을 `.dai/verification.toml`로 분리할 수 있다. 같은 최상위 섹션을 두 번 정의하면 오류가 난다.
+
+### 검토와 실행
+
+```sh
+git dai verify --list       # 명령, 인자, 조건 확인
+git dai verify --dry-run    # 변경 경로에 맞는 검사 순서 미리보기
+git dai verify --trust      # 검토한 검증 설정을 이 작업 트리에서 신뢰
+git dai verify              # 현재 작업 폴더의 변경 기준
+git dai verify test         # 특정 검사와 선행 검사
+git dai verify --all        # 활성 검사 전체
+git dai verify --report     # 최근 결과, 트리 ID와 로그 경로
+```
+
+**실행 전 명령과 저장소 코드를 함께 검토한다.** 검증 설정이 바뀌면 다시 신뢰해야 한다.
+신뢰 기록은 검증 설정에만 적용되며 호출되는 스크립트나 프로젝트 코드의 변경은 감지하지 않는다.
+검사는 사용자 권한으로 실행된다. 임시 폴더는 보안 격리 환경이 아니다.
+로그에 민감한 데이터를 출력하지 않도록 주의한다. 실행별 전체 출력과 보고서는 해당 작업 트리의
+Git 디렉터리 아래 `dai-state/verification/`에 로컬로 남는다. 실패 시 출력 끝부분과 로그 경로를 전달한다.
+
+### 검사 선택과 실패 처리
+
+- `[checks.이름]`마다 실행 파일 `command`를 지정한다. 인자는 `args` 배열로 전달한다.
+  기본 작업 폴더는 임시 프로젝트 루트다. `working_directory`는 그 아래의 상대 경로로 지정한다.
+- `include` 기본값은 모든 파일이다. `exclude`는 같은 검사에서 일치한 파일을 제외한다.
+  프로젝트 루트 기준으로 대소문자를 구분하며 `/`로 경로를 나눈다. `*`는 한 경로 요소 안에서,
+  `**`는 디렉터리 0개 이상에 걸쳐 일치한다. 삭제 파일과 이름 변경 전후 경로도 검사한다.
+- 검사는 순차 실행한다. `depends_on`은 경로 조건과 무관하게 선행 검사를 한 번만 실행한다.
+  순환 참조와 알 수 없는 이름은 거부한다. `enabled = false`인 검사는 실행하지 않는다.
+- 기본 제한 시간은 300초다. 종료 코드 0은 성공이다. 필수 검사 실패, 실행 오류, 시간 초과,
+  선행 검사 실패로 인한 필수 검사 생략은 커밋을 차단한다. `required = false`인 검사만 실패하면 경고로 끝난다.
+  `fail_fast = false`이면 실패 후에도 독립적인 검사를 계속한다. 일치하는 검사가 없으면 생략하고 진행한다.
+- DAI는 실패 결과를 에이전트에 반환한다. 에이전트가 원인을 수정한 뒤 다시 커밋을 요청한다.
+  기본 한도는 작업별 최초 시도와 재시도 3회다. 한도에 도달하면 커밋을 보류하고 종료 훅의 추가 독촉도 멈춘다.
+  수동 검사는 이 한도에 포함되지 않는다.
+
+### 커밋 대상과 실행 환경
+
+기본 `scope = "dai"`는 `git dai new`와 `git dai amend`에 적용된다.
+DAI는 HEAD에 지정한 경로만 반영한 임시 Git 인덱스를 만들고 검증한다.
+다른 파일의 스테이징 상태를 보존하고, 커밋 직전 `commit-msg`에서 실제 Git 트리와 검증 대상을 다시 대조한다.
+수동 `git dai verify`는 미추적 파일을 포함한 작업 폴더 기준이다. 수동 결과는 커밋 때 재사용하지 않는다.
+
+일반 Git 커밋도 검사하려면 `scope = "all"`을 설정하고 기존 에이전트 및 업데이트 원본 옵션으로 설치기를 다시 실행한다.
+`git dai doctor`로 `pre-commit` 훅을 확인한다. 기존 훅과 충돌하면 덮어쓰지 않는다.
+일반 커밋은 Git이 준비한 인덱스 기준으로 검사한다. Git의 로컬 훅을 건너뛴 커밋에는 적용되지 않는다.
+
+검사는 후보 파일을 복사한 임시 폴더에서 실행한다. 원래 작업 폴더의 Git 메타데이터, 무시된 빌드 산출물,
+로컬 의존성 폴더, 서브모듈 내부 파일은 자동 복사하지 않는다. 필요한 도구는 PATH에 두거나 절대 경로를 지정하고
+필요한 의존성 준비는 선행 검사에 포함한다. 새로 생성한 산출물은 같은 실행의 후속 검사에서 사용할 수 있다.
+검사가 추적 대상 파일을 수정하면 검증을 중단한다. 큰 프로젝트는 복사 시간과 임시 디스크 공간을 고려한다.
+
 ## 릴리스 만들기
 
 1. 첫 태그를 푸시하기 전에 [GitHub의 변경 불가 릴리스 설정](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)을 켠다.
@@ -130,7 +223,7 @@ HEAD가 바뀌거나 병합 등이 진행 중이면 자동 커밋을 중단한�
 2. 루트 `VERSION`을 올리고 테스트한다. 정식 버전은 `X.Y.Z`, 사전 버전은 `X.Y.Z-rc.N`,
    `X.Y.Z-beta.N` 또는 `X.Y.Z-alpha.N` 형식이다.
 3. 변경을 커밋하고 배포할 커밋에 `v`와 버전으로 구성한 태그를 붙여 GitHub에 푸시한다.
-   예를 들어 `VERSION`이 `0.2.0`이면 태그는 `v0.2.0`이다.
+   예를 들어 `VERSION`이 `0.3.0`이면 태그는 `v0.3.0`이다.
 
 `.github/workflows/release.yml`은 Windows와 Ubuntu에서 테스트한 뒤 버전과 태그 일치 여부를 검증한다.
 통과하면 ZIP과 SHA256SUMS를 첨부해 릴리스를 발행하고 변경 불가 상태를 확인한다.
@@ -140,7 +233,7 @@ HEAD가 바뀌거나 병합 등이 진행 중이면 자동 커밋을 중단한�
 
 ```sh
 python -I -m unittest discover -s tests -v
-python -I tools/package.py --repository Minusi/DAI --tag v0.2.0
+python -I tools/package.py --repository Minusi/DAI --tag v0.3.0
 ```
 
 공통 코드와 정책은 `kit/.harness/`에 있다. 테스트는 임시 Git 저장소와 모의 GitHub 응답을 사용한다.

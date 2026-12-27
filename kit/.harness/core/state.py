@@ -20,13 +20,18 @@ def read(session):
     return json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
 
 
-def begin(session, turn, continuation):
+def begin(session, turn, continuation, verification=None):
     file = path(session)
     file.parent.mkdir(parents=True, exist_ok=True)
     snapshot = read(session)
     if not snapshot or (snapshot["turn"] != turn and not continuation):
-        snapshot = {"head": head(), "exclude": list(changes())}
+        snapshot = {"head": head(), "exclude": list(changes()), "verification": verification}
     snapshot["turn"] = turn
+    save(session, snapshot)
+
+
+def save(session, snapshot):
+    file = path(session)
     temp = file.with_suffix(f".{os.getpid()}.tmp")
     temp.write_text(json.dumps(snapshot), encoding="utf-8")
     temp.replace(file)

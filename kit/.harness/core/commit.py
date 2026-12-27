@@ -5,13 +5,16 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 
-from core import state
+from core import state, settings
+from verification import gate
 from core.git import ROOT, changes, git, head
 
 BASE = Path(__file__).resolve().parents[1]
-CONFIG = tomllib.loads((ROOT / ".dai.toml").read_text(encoding="utf-8"))
+try:
+    CONFIG = settings.load(ROOT)
+except (OSError, ValueError) as error:
+    sys.exit(f"Invalid DAI settings: {error}")
 COMMIT = CONFIG["commit"]
 MESSAGE = COMMIT["message"]
 FORMAT = MESSAGE["format"]
@@ -71,6 +74,26 @@ def policy(session=None):
     )
 
 
+def guard(snapshot, mode):
+    current = head()
+    if snapshot["head"] != current:
+        sys.exit("작업 중 HEAD가 변경되었습니다. 커밋 내역을 확인하세요.")
+    git_dir = Path(git("rev-parse", "--absolute-git-dir").strip())
+    if any((git_dir / name).exists() for name in (
+        "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"
+    )):
+        sys.exit("진행 중인 Git 작업이 있어 자동 커밋을 중단합니다.")
+    marker = git_dir / "codex-last-commit"
+    options = []
+    if mode == "amend":
+        if not current or not marker.exists() or marker.read_text().strip() != current:
+            sys.exit("하네스가 만든 직전 커밋만 amend할 수 있습니다.")
+        if git("for-each-ref", "--contains", current, "--format=%(refname)", "refs/remotes", "refs/tags"):
+            sys.exit("원격 추적 브랜치나 태그에 포함된 커밋은 amend할 수 없습니다.")
+        options.append("--amend")
+    return marker, options
+
+
 def commit(session):
     if not COMMIT["enabled"] or not COMMIT["auto_commit"]:
         sys.exit("자동 커밋이 비활성화되어 있습니다.")
@@ -86,32 +109,19 @@ def commit(session):
         sys.exit("작업 시작 기록이 없습니다. git dai doctor 로 확인하세요.")
     if args.mode == "amend" and not COMMIT["auto_amend"]:
         sys.exit("자동 amend가 비활성화되어 있습니다.")
-    current = head()
-    if snapshot["head"] != current:
-        sys.exit("작업 중 HEAD가 변경되었습니다. 커밋 내역을 확인하세요.")
-    git_dir = Path(git("rev-parse", "--absolute-git-dir").strip())
-    if any((git_dir / name).exists() for name in (
-        "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"
-    )):
-        sys.exit("진행 중인 Git 작업이 있어 자동 커밋을 중단합니다.")
-    marker = git_dir / "codex-last-commit"
-    options = []
-    if args.mode == "amend":
-        if not current or not marker.exists() or marker.read_text().strip() != current:
-            sys.exit("하네스가 만든 직전 커밋만 amend할 수 있습니다.")
-        if git("for-each-ref", "--contains", current, "--format=%(refname)", "refs/remotes", "refs/tags"):
-            sys.exit("원격 추적 브랜치나 태그에 포함된 커밋은 amend할 수 없습니다.")
-        options.append("--amend")
-
+    marker, options = guard(snapshot, args.mode)
     status = changes()
     files = [name.replace(os.sep, "/") for name in args.files]
     for name in files:
         if name not in status or name in snapshot["exclude"]:
             sys.exit(f"기존 변경이거나 새 변경 파일이 아닙니다: {name}")
+    verified = gate.before_commit(args.session, snapshot, files)
+    if verified:
+        guard(snapshot, args.mode)
     untracked = [name for name in files if status[name] == "??"]
     if untracked:
         git("add", "--intent-to-add", "--", *untracked)
     # --only keeps unrelated staged changes out of the commit.
-    result = git("commit", "--only", *options, "-m", args.message, "--", *files)
+    result = git("commit", "--only", *options, "-m", args.message, "--", *files, extra_env=verified)
     marker.write_text(head() + "\n", encoding="ascii")
     print(result)
