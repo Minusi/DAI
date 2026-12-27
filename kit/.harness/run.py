@@ -7,10 +7,14 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from adapters import events
 from core import commit
+from core.git import ROOT
+import updates
 
 if __name__ == "__main__":
     try:
@@ -19,6 +23,10 @@ if __name__ == "__main__":
             print(json.dumps(events.handle(json.load(sys.stdin.buffer), "hook" if args else "codex")))
         elif args == ["doctor"]:
             runpy.run_path(str(Path(__file__).with_name("doctor.py")))
+        elif args == ["version"]:
+            updates.report()
+        elif args[0] == "update" or args == ["rollback"]:
+            updates.command(ROOT, args)
         elif args[0] in ("begin", "end"):
             if len(args) != 2 or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}", args[1]):
                 sys.exit("Usage: git dai begin|end <task-id>")
@@ -29,6 +37,8 @@ if __name__ == "__main__":
             elif result:
                 sys.exit(result["reason"])
         elif sys.argv[1] in ("hint", "check"):
+            if args[0] == "check" and (notice := updates.notice()):
+                print(notice, file=sys.stderr)
             commit.message_hook(sys.argv[1], Path(sys.argv[2]))
         else:
             commit.commit(events.session_id())

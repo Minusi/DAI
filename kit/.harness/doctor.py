@@ -12,6 +12,7 @@ from core.git import ROOT, git
 from core.commit import CONFIG, EXAMPLE, validate
 from core import state
 from adapters.events import session_id
+import updates
 
 errors = []
 
@@ -24,6 +25,7 @@ def report(label, valid, warning=False):
 
 
 report("Git root", Path(git("rev-parse", "--show-toplevel").strip()).resolve() == ROOT)
+updates.report()
 validate(EXAMPLE)
 report("Commit format: " + EXAMPLE, True)
 hooks = ROOT / git("rev-parse", "--git-path", "hooks").strip()

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -138,6 +139,86 @@ class HookTests(unittest.TestCase):
         run.write_text("custom")
         self.assertIn("Conflict", self.install(ok=False))
         self.assertEqual(run.read_text(), "custom")
+
+    def local_release(self, *agents):
+        source = self.repo.parent / "DAI 원본"
+        source.mkdir()
+        shutil.copytree(ROOT / "kit", source / "kit")
+        shutil.copyfile(ROOT / "install.py", source / "install.py")
+        (source / "VERSION").write_text("1.9.0\n")
+        self.command(sys.executable, "-I", str(source / "install.py"), str(self.repo), *agents)
+        (source / "VERSION").write_text("1.10.0\n")
+        return source
+
+    def test_detect_then_manually_update(self):
+        source = self.local_release("--agent", "codex", "--agent", "claude")
+        runtime = self.repo / ".git/dai"
+        policy = runtime / "policies/commit.md"
+        before = policy.read_bytes()
+        (source / "kit/.harness/policies/commit.md").write_bytes(before + b"\nnew policy\n")
+        settings = self.repo / ".dai.toml"
+        customized = settings.read_bytes() + b"\n# custom\n"
+        settings.write_bytes(customized)
+        version = self.git("dai", "version")
+        self.assertIn("Installed: 1.9.0", version)
+        self.assertIn("Latest: 1.10.0", version)
+        self.assertIn("git dai update", self.event("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.event("Stop"), {})
+        self.assertIn("git dai update", self.git("dai", "begin", "test"))
+        self.assertIn("git dai update", self.git("dai", "doctor"))
+        self.assertIn("commit.md", self.git("dai", "update", "--dry-run"))
+        self.assertEqual(self.git("dai", "version"), version)
+        self.assertEqual(policy.read_bytes(), before)
+        self.git("dai", "update", cwd=self.repo / "src")
+        self.assertIn("Installed: 1.10.0", self.git("dai", "version"))
+        self.assertIn("new policy", policy.read_text(encoding="utf-8"))
+        self.assertEqual(settings.read_bytes(), customized)
+        self.assertNotIn("git dai update", self.git("dai", "begin", "next"))
+        self.assertIn("up to date", self.git("dai", "update"))
+        self.assertIn("Codex Stop registered once", self.git("dai", "doctor"))
+        self.assertIn("Claude Stop registered once", self.git("dai", "doctor"))
+
+    def test_update_errors_do_not_break_hooks(self):
+        source = self.local_release()
+        (self.repo / SCRIPT).write_text("local edits")
+        self.assertIn("Conflict", self.git("dai", "update", ok=False))
+        self.assertIn("Installed: 1.9.0", self.git("dai", "version"))
+        (source / "VERSION").write_text("1.8.0")
+        self.assertNotIn("git dai update", self.git("dai", "begin", "older"))
+        self.git("dai", "update", ok=False)
+        (source / "VERSION").write_text("invalid")
+        self.git("dai", "update", ok=False)
+        self.git("commit", "--allow-empty", "-m", TITLE)
+        source.rename(self.repo.parent / "moved")
+        self.assertIn("Installed: 1.9.0", self.git("dai", "version"))
+        self.assertIn("install.py", self.git("dai", "update", ok=False))
+        self.assertNotIn("git dai update", self.git("dai", "begin", "offline"))
+        self.git("commit", "--allow-empty", "-m", TITLE)
+
+    def test_generic_commit_notice_and_reinstall(self):
+        self.repo = self.repo.parent / "generic"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.local_release("--agent", "generic")
+        msg = self.repo / ".git/message"
+        msg.write_text(TITLE, encoding="utf-8")
+
+        def commit_notice():
+            result = subprocess.run(["git", "hook", "run", "commit-msg", "--", str(msg)],
+                                    cwd=self.repo, env=self.env, capture_output=True, check=True)
+            return result.stderr.decode("utf-8")
+
+        self.assertIn("git dai update", commit_notice())
+        self.git("dai", "update")
+        self.assertNotIn("git dai update", commit_notice())
+        self.assertEqual(self.git("ls-files", "--others"), ".dai.toml")
+        metadata = self.repo / ".git/dai/update.json"
+        metadata.unlink()
+        self.assertIn("install.py", self.git("dai", "update", ok=False))
+        self.assertNotIn("git dai update", commit_notice())
+        self.install("--agent", "generic")
+        self.assertTrue(metadata.is_file())
+        self.assertIn("up to date", self.git("dai", "update"))
 
     def test_sessions_and_diagnostics(self):
         self.event("UserPromptSubmit", prompt="private-text")

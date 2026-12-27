@@ -8,6 +8,11 @@ import subprocess
 import sys
 
 KIT = Path(__file__).resolve().parent / "kit"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(KIT / ".harness"))
+from updates import release
+from github_release import repository
+
 ALIAS = '!python -I "$(git rev-parse --git-common-dir)/dai/run.py"'
 EVENTS = ("UserPromptSubmit", "Stop")
 
@@ -38,7 +43,12 @@ def merge_hooks(current, agent):
     return (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def install(root, dry_run, agents):
+def install(root, dry_run, agents, github=None):
+    try:
+        version = release(KIT.parent)
+    except (OSError, ValueError) as error:
+        sys.exit(f"Invalid DAI release: {error}")
+
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root).decode().strip()
 
@@ -94,6 +104,18 @@ def install(root, dry_run, agents):
             file = root / name
             plan(file, merge_hooks(read(file), agent))
     plan(manifest, (json.dumps(managed, indent=2, sort_keys=True) + "\n").encode())
+    origin = KIT.parent / "REPOSITORY"
+    if origin.exists():
+        packaged = repository(origin.read_text(encoding="ascii").strip())
+        if github and github != packaged:
+            sys.exit("Repository does not match this release package.")
+        github = packaged
+    info = {"version": version, "agents": sorted(set(agents))}
+    if github:
+        info["repository"] = repository(github)
+    else:
+        info["source"] = str(KIT.parent)
+    plan(runtime / "update.json", (json.dumps(info, indent=2) + "\n").encode())
 
     for file, data in pending.items():
         print("write", file)
@@ -107,7 +129,7 @@ def install(root, dry_run, agents):
                 file.chmod(file.stat().st_mode | 0o111)
         if not alias:
             git("config", "--local", "alias.dai", ALIAS)
-    print(f"DAI: {len(pending)} files | Git hooks: {hooks}")
+    print(f"DAI {version}: {len(pending)} files | Git hooks: {hooks}")
     print("Review agent hooks, then run git dai doctor.")
 
 
@@ -118,5 +140,6 @@ if __name__ == "__main__":
     parser.add_argument("project", type=Path)
     parser.add_argument("--agent", action="append", choices=["codex", "claude", "generic"])
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--github", metavar="OWNER/REPO", type=repository)
     args = parser.parse_args()
-    install(args.project.resolve(), args.dry_run, args.agent or ["codex"])
+    install(args.project.resolve(), args.dry_run, args.agent or ["codex"], args.github)
