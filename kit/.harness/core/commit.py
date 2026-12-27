@@ -15,6 +15,8 @@ try:
     CONFIG = settings.load(ROOT)
 except (OSError, ValueError) as error:
     sys.exit(f"Invalid DAI settings: {error}")
+if not isinstance(CONFIG.get("commit"), dict) or not isinstance(CONFIG["commit"].get("message"), dict):
+    sys.exit("Missing [commit] or [commit.message]. Check .dai/commit.toml or the legacy settings.")
 COMMIT = CONFIG["commit"]
 MESSAGE = COMMIT["message"]
 FORMAT = MESSAGE["format"]
@@ -27,7 +29,7 @@ if not all(isinstance(flag, bool) for flag in (
     COMMIT["enabled"], COMMIT["auto_commit"], COMMIT["auto_amend"],
     MESSAGE["allow_custom_parts"], CONFIG["diagnostics"]["enabled"]
 )):
-    sys.exit("Expected boolean flags in config.toml.")
+    sys.exit("Expected boolean commit and diagnostics flags.")
 
 DISPLAY = FORMAT.format(part="파트", category="카테고리", summary="수정 내용")
 EXAMPLE = FORMAT.format(part=MESSAGE["suggested_parts"][0],

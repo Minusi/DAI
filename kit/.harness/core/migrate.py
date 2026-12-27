@@ -14,7 +14,7 @@ from verification.plan import Plan
 
 def split(source):
     """Keep original TOML text, including comments, quoting and multiline values."""
-    main, globals_, tables = [], [], []
+    main, commit, globals_, tables = [], [], [], []
     pending = statement = ""
     section = None
     target = main
@@ -32,7 +32,9 @@ def split(source):
         if statement.lstrip().startswith("["):
             section = next(iter(parsed))
         key = section if section is not None else next(iter(parsed))
-        if key in settings.VERIFICATION_KEYS:
+        if key == "commit":
+            target = commit
+        elif key in settings.VERIFICATION_KEYS:
             target = globals_ if section is None else tables
         else:
             target = main
@@ -41,7 +43,7 @@ def split(source):
     if statement:
         raise ValueError("Could not safely split TOML statements")
     target.append(pending)
-    return tuple("".join(part).encode() for part in (main, globals_, tables))
+    return tuple("".join(part).encode() for part in (main, commit, globals_, tables))
 
 
 def combine(parts):
@@ -60,26 +62,28 @@ def prepare(root):
     source = settings.primary(root)
     main = folder / "config.toml"
     extra = folder / "verification.toml"
-    paths = (root / ".dai.toml", main, extra)
+    commit = folder / "commit.toml"
+    paths = (root / ".dai.toml", main, extra, commit)
     for path in (folder, *paths):
         if path.is_symlink() or path.resolve() != path:
             raise ValueError(f"Refusing linked settings: {path}")
     before = {path: path.read_bytes() if path.exists() else None for path in paths}
     original = before[source]
     existing = before[extra]
-    config = settings.parse(original, existing)
+    config = settings.parse(original, existing, before[commit])
     plan = Plan(config)
-    primary, keys, tables = split(original)
+    primary, inline, keys, tables = split(original)
+    commit_data = combine((before[commit], inline)) if inline else before[commit]
     verification = existing
     if keys or tables:
         # Dotted root assignments must precede any explicit table header.
         verification = combine((keys, existing, tables))
     elif existing is None:
         verification = settings.DEFAULT_VERIFICATION
-    result = settings.parse(primary, verification)
+    result = settings.parse(primary, verification, commit_data)
     if result != config or Plan(result).digest != plan.digest:
         raise ValueError("Migration would change settings or verification trust")
-    after = {paths[0]: None, main: primary, extra: verification}
+    after = {paths[0]: None, main: primary, extra: verification, commit: commit_data}
     return before, after
 
 
@@ -130,12 +134,17 @@ def write_and_check(root, folder, backup, before, after, changed):
                 undo.callback(path.unlink, missing_ok=True)
                 file.write(after[path])
             saved = backup / path.name
-            if path == folder / "config.toml" and not saved.exists():
-                saved = backup / ".dai.toml"
+            if not saved.exists():
+                saved = backup / (".dai.toml" if before[root / ".dai.toml"] is not None else "config.toml")
             if saved.exists():
                 shutil.copymode(saved, path)
-        if settings.load(root) != settings.parse(after[folder / "config.toml"],
-                                                 after[folder / "verification.toml"]):
+        policies = folder / "policies"
+        if not policies.exists():
+            policies.mkdir()
+            undo.callback(policies.rmdir)
+        expected = settings.parse(after[folder / "config.toml"], after[folder / "verification.toml"],
+                                  after[folder / "commit.toml"])
+        if settings.load(root) != expected:
             raise ValueError("Migrated settings did not match the preview")
         doctor = Path(__file__).resolve().parents[1] / "doctor.py"
         result = subprocess.run([sys.executable, "-I", str(doctor)], cwd=root)
@@ -152,6 +161,8 @@ def run(root, dry_run):
     for path, data in after.items():
         if before[path] != data:
             print("remove" if data is None else "write", path.relative_to(root).as_posix(), flush=True)
+    if not (root / ".dai/policies").exists():
+        print("mkdir .dai/policies", flush=True)
     if not dry_run:
         apply(root, before, after)
         print("Migrated DAI settings. Review git status. Nothing was staged.")

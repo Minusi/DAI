@@ -160,7 +160,7 @@ assert not reads, reads
 
 
     def test_updates_preserve_customizations_and_conflicts(self):
-        settings = self.repo / ".dai/config.toml"
+        settings = self.repo / ".dai/commit.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "[{part}][{category}] {summary}", "{part}({category}) {summary}"), encoding="utf-8")
         other = self.repo / ".codex/hooks.json"
@@ -249,7 +249,7 @@ assert not reads, reads
         self.git("dai", "update")
         self.assertNotIn("git dai update", commit_notice())
         self.assertEqual(self.git("ls-files", "--others").splitlines(),
-                         [".dai/config.toml", ".dai/verification.toml"])
+                         [".dai/commit.toml", ".dai/config.toml", ".dai/verification.toml"])
         metadata = self.repo / ".git/dai/update.json"
         metadata.unlink()
         self.assertIn("install.py", self.git("dai", "update", ok=False))
@@ -307,7 +307,7 @@ assert not reads, reads
         self.assertEqual(handlers[0], hook)
 
     def test_amend_disabled_and_existing_files_preserved(self):
-        settings = self.repo / ".dai/config.toml"
+        settings = self.repo / ".dai/commit.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "auto_amend = true", "auto_amend = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
@@ -322,7 +322,7 @@ assert not reads, reads
         self.assertEqual(item.read_text(), "v2")
 
     def test_disabled_automation(self):
-        file = self.repo / ".dai/config.toml"
+        file = self.repo / ".dai/commit.toml"
         file.write_text(file.read_text(encoding="utf-8").replace(
             "auto_commit = true", "auto_commit = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
@@ -339,7 +339,7 @@ assert not reads, reads
         self.git("config", "user.email", "test@example.invalid")
         self.install("--agent", "generic")
         self.assertEqual(self.git("ls-files", "--others").splitlines(),
-                         [".dai/config.toml", ".dai/verification.toml"])
+                         [".dai/commit.toml", ".dai/config.toml", ".dai/verification.toml"])
         self.assertIn("git dai new --session test1", self.git("dai", "begin", "test1"))
         item = project / "notes.txt"
         item.write_text("first")
@@ -367,7 +367,8 @@ assert not reads, reads
         self.event("UserPromptSubmit")
         self.event("Stop")
         self.assertEqual(set(self.git("ls-files", "--others").splitlines()),
-                         {SCRIPT, ".dai/config.toml", ".dai/verification.toml", ".codex/hooks.json"})
+                         {SCRIPT, ".dai/commit.toml", ".dai/config.toml", ".dai/verification.toml",
+                          ".codex/hooks.json"})
         self.assertTrue((self.repo / ".git/hooks/commit-msg").is_file())
         self.assertIn("0 files", self.install())
 

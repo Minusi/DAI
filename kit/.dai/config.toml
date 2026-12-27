@@ -1,0 +1,10 @@
+[policies]
+enabled = true
+
+[diagnostics]
+enabled = true
+
+[update]
+mode = "auto"
+channel = "stable"
+check_interval_hours = 6

@@ -12,10 +12,14 @@ class Migration(test_commit.InstalledRepo):
         self.folder = self.repo / ".dai"
         self.main = self.folder / "config.toml"
         self.extra = self.folder / "verification.toml"
+        self.commit_config = self.folder / "commit.toml"
 
     def legacy(self):
         if self.main.exists():
-            self.main.rename(self.flat)
+            self.flat.write_bytes(self.commit_config.read_bytes() + b"\n" + self.main.read_bytes())
+            self.main.unlink()
+            self.commit_config.unlink()
+            (self.folder / "policies").rmdir()
             self.extra.unlink()
             self.folder.rmdir()
 
@@ -44,7 +48,8 @@ class Migration(test_commit.InstalledRepo):
         self.git("dai", "migrate", cwd=self.repo / "src")
         self.assertEqual(self.git("ls-files", "--stage"), before)
         self.assertFalse(self.flat.exists())
-        self.assertEqual(self.main.read_bytes(), original)
+        self.assertEqual(self.commit_config.read_bytes() + self.main.read_bytes(), original)
+        self.assertTrue((self.folder / "policies").is_dir())
         self.assertTrue(self.extra.exists())
         self.assertIn("already", self.git("dai", "migrate"))
 
@@ -62,7 +67,9 @@ class Migration(test_commit.InstalledRepo):
         main = tomllib.loads(self.main.read_text(encoding="utf-8"))
         extra = tomllib.loads(self.extra.read_text(encoding="utf-8"))
         self.assertEqual(set(extra), {"verification", "checks"})
-        self.assertEqual(main | extra, tomllib.loads(source))
+        commit = tomllib.loads(self.commit_config.read_text(encoding="utf-8"))
+        self.assertEqual(main | extra | commit, tomllib.loads(source))
+        self.assertNotIn("commit", main)
         self.assertNotIn("checks", main)
         self.assertIn(b"# args\r\n", self.extra.read_bytes())
         self.assertIn("기타 설정", self.main.read_text(encoding="utf-8"))

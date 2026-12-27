@@ -18,15 +18,20 @@ def primary(root):
 
 def load(root):
     extra = root / ".dai/verification.toml"
-    return parse(primary(root).read_bytes(), extra.read_bytes() if extra.exists() else b"")
+    commit = root / ".dai/commit.toml"
+    return parse(primary(root).read_bytes(), extra.read_bytes() if extra.exists() else None,
+                 commit.read_bytes() if commit.exists() else None)
 
 
-def parse(main, verification):
+def parse(main, verification, commit=None):
     config = tomllib.loads(main.decode("utf-8"))
-    if verification:
-        data = tomllib.loads(verification.decode("utf-8"))
+    for name, content, allowed in (("verification", verification, VERIFICATION_KEYS),
+                                   ("commit", commit, {"commit"})):
+        if content is None:
+            continue
+        data = tomllib.loads(content.decode("utf-8"))
         for key in data:
-            if key not in VERIFICATION_KEYS or key in config:
-                raise ValueError(f"Unexpected or duplicate section in .dai/verification.toml: {key}")
+            if key not in allowed or key in config:
+                raise ValueError(f"Unexpected or duplicate section in .dai/{name}.toml: {key}")
         config.update(data)
     return config

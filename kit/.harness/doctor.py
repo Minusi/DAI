@@ -12,7 +12,7 @@ from core.git import ROOT, git
 from core.commit import CONFIG, EXAMPLE, validate
 from verification import runner
 from verification.plan import Plan
-from core import state
+from core import policies, state
 import updates
 
 errors = []
@@ -45,6 +45,11 @@ for name, digest in manifest.items():
     if not valid:
         report(str(file), False)
 report("Installed files", not errors)
+documents, problems = policies.load(ROOT, CONFIG)
+for problem in problems:
+    report(problem, False)
+if not problems:
+    report(f"Project policies ({len(documents)}): " + ", ".join(documents), True)
 try:
     plan = Plan(CONFIG)
 except ValueError as error:

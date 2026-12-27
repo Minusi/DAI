@@ -86,13 +86,25 @@ def install(root, dry_run, agents, github=None):
 
     try:
         primary = settings.primary(root)
-        extra = root / ".dai/verification.toml"
+        folder = root / ".dai"
+        extra, commit = folder / "verification.toml", folder / "commit.toml"
         if primary.exists():
             config = settings.load(root)
         else:
-            config = settings.parse((KIT / ".harness/config.toml").read_bytes(), read(extra))
+            general = (KIT / ".dai/config.toml").read_bytes()
+            plan(primary, general)
             if not extra.exists():
                 plan(extra, settings.DEFAULT_VERIFICATION)
+            config = settings.parse(general, read(extra), read(commit))
+        if "commit" not in config:
+            if commit.exists():
+                sys.exit("Missing [commit] in .dai/commit.toml")
+            plan(commit, (KIT / ".dai/commit.toml").read_bytes())
+        policies = folder / "policies"
+        create_policies = primary.parent == folder and (commit.exists() or commit in pending)
+        if create_policies and (policies.is_symlink() or policies.resolve() != policies
+                                or (policies.exists() and not policies.is_dir())):
+            sys.exit(f"Invalid policies directory: {policies}")
         pre_commit = config.get("verification", {}).get("scope") == "all"
     except (ValueError, AttributeError) as error:
         sys.exit(f"Invalid DAI settings: {error}")
@@ -102,10 +114,7 @@ def install(root, dry_run, agents, github=None):
             continue
         name = source.relative_to(KIT).as_posix()
         data = source.read_bytes().replace(b"\r\n", b"\n")
-        if name == ".harness/config.toml":
-            if not primary.exists():
-                plan(primary, data)
-        elif name.startswith(".harness/"):
+        if name.startswith(".harness/"):
             plan(runtime / name.removeprefix(".harness/"), data, name)
         elif name.startswith(".githooks/"):
             if source.name != "pre-commit" or pre_commit or name in previous:
@@ -157,6 +166,10 @@ def install(root, dry_run, agents, github=None):
                 sys.exit(f"Conflict. File changed during update: {file}")
             file.unlink()
 
+    if create_policies and not policies.exists():
+        print("mkdir", policies)
+        if not dry_run:
+            policies.mkdir(parents=True)
     for file, data in pending.items():
         print("write", file)
         if not dry_run:

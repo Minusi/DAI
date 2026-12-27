@@ -24,7 +24,7 @@ python -I install.py /path/to/project --agent codex
 
 | 옵션 | Git으로 공유할 파일 | 자동 호출 |
 | --- | --- | --- |
-| `--agent generic` | `.dai/config.toml`, `.dai/verification.toml` | Git 훅 |
+| `--agent generic` | `.dai/`의 설정 파일 세 개와 프로젝트 작업 지침 | Git 훅과 `git dai begin` |
 | `--agent codex` (기본) | 공통 설정과 `.codex/hooks.json`, `.codex/hooks/commit.py` | Git, 로컬 Codex |
 | `--agent claude` | 공통 설정과 `.claude/settings.json` | Git, Claude Code |
 
@@ -130,21 +130,54 @@ git dai end task-42
 
 ## 프로젝트 설정
 
-신규 설치는 프로젝트 루트에 다음 두 파일을 만든다.
+신규 설치는 프로젝트 루트에 다음 구조를 만든다.
 
 ```text
 .dai/
-├── config.toml          # 커밋 정책, 진단, 업데이트
-└── verification.toml    # 프로젝트별 검사와 실행 조건
+├── config.toml          # 작업 지침 사용 여부, 진단, 업데이트
+├── commit.toml          # 자동 커밋, amend, 커밋 메시지 규칙
+├── verification.toml    # 프로젝트별 검사와 실행 조건
+└── policies/            # 프로젝트 작업 지침 (처음에는 비어 있음)
 ```
 
-검증 파일의 초기 내용은 안내 주석뿐이다. 검사 명령은 등록하지 않는다.
-두 설정 파일을 Git으로 공유할 수 있다. 기존 프로젝트는 업데이트와 재설치 후에도 현재 경로와 설정을 유지한다.
+검증 파일은 안내 주석으로 시작한다. 프로젝트 설정과 작업 지침은 Git으로 공유할 수 있다.
+Git은 빈 디렉터리를 추적하지 않으므로 첫 Markdown 파일을 추가하면 지침도 함께 공유된다.
+기존 프로젝트는 업데이트와 재설치 후에도 현재 설정을 유지한다.
+
+### 프로젝트 작업 지침
+
+`.dai/policies/` 바로 아래에 UTF-8 Markdown 파일을 추가한다. 예를 들어
+`.dai/policies/10-coding.md`를 다음처럼 작성할 수 있다.
+
+```markdown
+# 코드 작성 규칙
+
+- 공개 API를 변경하면 같은 작업에서 호출부와 테스트를 함께 갱신한다.
+- 엔진에서 생성한 파일은 직접 수정하지 않는다.
+```
+
+- Codex와 Claude Code는 요청 시작 시, 다른 에이전트는 `git dai begin` 실행 시 지침을 다시 읽는다.
+  별도 파일 목록이나 재설치가 필요 없다. CLI 연동에서는 출력한 지침을 에이전트에 전달한다.
+- 파일 이름순으로 각 지침을 한 번씩 전달한다. 순서가 중요하면 `10-coding.md`, `20-architecture.md`처럼
+  숫자를 붙인다. 숨김 파일, 빈 문서, 하위 디렉터리와 Markdown 이외의 파일은 읽지 않는다.
+- DAI 공통 정책은 Git 내부의 `dai/policies/commit.md`에 유지된다. 프로젝트 문서는 보충 지침이며
+  커밋 및 검증 보호 규칙을 변경하지 않는다. 자동 커밋을 꺼도 프로젝트 지침은 계속 전달된다.
+- 문서 내용은 에이전트에 전달되므로 공유된 변경을 검토하고 비밀 정보를 넣지 않는다.
+  `git dai doctor`로 읽은 파일 이름과 오류를 확인한다. 링크 파일과 UTF-8로 읽을 수 없는 파일은
+  전달에서 제외하고 경고한다. 정상적인 문서와 공통 지침은 계속 전달된다.
+
+프로젝트 지침만 끄려면 `.dai/config.toml`의 아래 값을 `false`로 변경한다.
+기존 설정에 이 섹션이 없으면 기본값은 `true`다.
+
+```toml
+[policies]
+enabled = true
+```
 
 ### 기존 설정 전환
 
 대상 프로젝트 안에서 실행한다. 기존 `.dai.toml`도 계속 지원한다.
-이전 단일 설정 전용 설치본은 확장 구조를 읽을 수 없다. 변경을 공유하기 전에 함께 사용하는 설치본도 먼저 업데이트한다.
+커밋 설정 분리를 지원하지 않는 설치본은 새 구조를 읽을 수 없다. 변경을 공유하기 전에 함께 사용하는 설치본도 먼저 업데이트한다.
 
 ```sh
 git dai version
@@ -154,10 +187,11 @@ git status --short
 ```
 
 - 미리보기는 설정을 파싱하고 변경할 경로를 출력한다. 적용하면 `.dai.toml`의 일반 설정은
-  `.dai/config.toml`로, `[verification]`과 `[checks.*]`는 `.dai/verification.toml`로 옮긴다.
-  이미 `.dai/config.toml`에 검증 규칙을 넣은 경우에도 분리할 수 있다.
+  `.dai/config.toml`로, `[commit]`과 `[commit.message]`는 `.dai/commit.toml`로 옮긴다.
+  `[verification]`과 `[checks.*]`는 `.dai/verification.toml`로 옮긴다.
+  기존 `.dai/config.toml`에 포함된 커밋 및 검증 규칙도 같은 명령으로 분리한다. 기존 프로젝트 지침은 보존한다.
 - 검증 규칙이 없으면 안내 주석만 담은 파일을 만든다. 기존 검증 파일이 있으면 겹치지 않는 섹션을 보존한다.
-  기본 설정 파일이 두 개이거나 검증 섹션이 중복되면 작업을 중단한다. 이미 전환된 상태에서는 아무것도 변경하지 않는다.
+  기본 설정 파일이 두 개이거나 커밋 또는 검증 섹션이 중복되면 작업을 중단한다. 이미 전환된 상태에서는 아무것도 변경하지 않는다.
 - 전환 전후의 설정값과 검증 설정의 신뢰 기준이 일치하는지 비교하고 적용 후 `git dai doctor`를 실행한다.
   파일 기록 또는 진단에 실패하면 원래 설정을 복원한다. 등록된 빌드나 테스트는 실행하지 않는다.
   복원까지 실패하면 해당 작업 트리의 Git 디렉터리 아래 `dai-state/migration-backup/`에 복구하지 못한 원본을 보존한다.
@@ -167,7 +201,23 @@ git status --short
 
 ### 커밋 정책
 
-`.dai/config.toml`에서 자동 커밋, amend, 제목 형식, 파트, 예시, 진단 기록을 설정한다.
+`.dai/commit.toml`에 기존 섹션 이름을 유지한다. 예를 들어 게임 프로젝트에서는 다음과 같이 설정한다.
+
+```toml
+[commit]
+enabled = true
+auto_commit = true
+auto_amend = true
+
+[commit.message]
+format = "[{part}][{category}] {summary}"
+language = "한국어"
+suggested_parts = ["문서", "엔진", "게임", "프로젝트"]
+example_category = "탄막"
+example_summary = "탄막 프레임워크 내용 수정"
+allow_custom_parts = true
+```
+
 제목에 `{part}`, `{category}`, `{summary}`를 각각 한 번씩 쓰고 요약으로 끝낸다.
 `language`는 AI 작성 지침이다. Git은 형식과 선택적으로 파트 목록을 검사한다.
 `commit.enabled = false`는 자동 커밋과 제목 검증을 모두 끈다.

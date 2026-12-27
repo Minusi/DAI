@@ -10,11 +10,3 @@ suggested_parts = ["문서", "코드", "프로젝트"]
 example_category = "설치"
 example_summary = "설치 절차 수정"
 allow_custom_parts = true
-
-[diagnostics]
-enabled = true
-
-[update]
-mode = "auto"
-channel = "stable"
-check_interval_hours = 6
