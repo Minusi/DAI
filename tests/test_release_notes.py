@@ -18,15 +18,15 @@ REPO = "example/DAI"
 class ReleaseNotes(unittest.TestCase):
     def test_first_release(self):
         body = notes.render_notes("DAI v{{VERSION}}\n\n## 새로운 기능\n\n- 검증", "1.0.0", REPO)
-        self.assertTrue(body.startswith("DAI v1.0.0<br><br>\n\n## 새로운 기능\n\n- 검증<br><br>\n\n## 다운로드 및 실행"))
-        self.assertEqual(body.count("DAI-1.0.0.zip"), 1)
-        self.assertIn("SHA256SUMS", body)
-        self.assertTrue(body.endswith("<br><br>\n\n```sh\npython -I install.py /path/to/project --agent codex\n```"))
+        self.assertTrue(body.startswith("DAI v1.0.0<br><br>\n\n## 새로운 기능\n\n- 검증<br><br>\n\n## 다운로드 및 설치"))
+        self.assertIn("https://github.com/example/DAI/releases/download/v1.0.0/DAI-Setup-1.0.0.pyz", body)
+        self.assertNotIn("/path/to/project", body)
+        self.assertTrue(body.endswith("<br><br>\n\n```sh\npython -I DAI-Setup-1.0.0.pyz\n```"))
         self.assertNotIn("전체 변경 내역", body)
 
     def test_patch_preserves_only_supplied_sections(self):
         body = notes.render_notes("\ufeff## 수정 사항\r\n- 수정\r\n\r\n## 업데이트 안내\r\n- 업데이트 안내", "1.0.1", REPO)
-        self.assertTrue(body.startswith("## 수정 사항\n- 수정<br><br>\n\n## 참고 사항\n- 업데이트 안내<br><br>\n\n## 다운로드 및 실행"))
+        self.assertTrue(body.startswith("## 수정 사항\n- 수정<br><br>\n\n## 참고 사항\n- 업데이트 안내<br><br>\n\n## 다운로드 및 설치"))
         self.assertNotIn("새로운 기능", body)
 
     def test_paragraph_spacing_is_idempotent(self):
@@ -38,7 +38,7 @@ class ReleaseNotes(unittest.TestCase):
 
     def test_invalid_notes(self):
         for source in ("  \r\n", "{{UNKNOWN}}", "## 주요 기능", "## 편의 기능", "## 시스템 요구 사항",
-                       "## 실행 방법", "- 수정\n\n## 다운로드 및 실행", "## 전체 변경 내역"):
+                       "## 실행 방법", "- 수정\n\n## 다운로드 및 실행", "## 다운로드 및 설치", "## 전체 변경 내역"):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 notes.render_notes(source, "1.0.0", REPO)
 
@@ -71,7 +71,7 @@ class ReleaseNotes(unittest.TestCase):
             self.assertIn(b"v2.0.0-rc.1.md", missing.stderr)
             (directory / "v2.0.0-rc.1.md").write_text("DAI v{{VERSION}}", encoding="utf-8")
             body = subprocess.check_output(cmd).decode("utf-8")
-        self.assertTrue(body.startswith("DAI v2.0.0-rc.1<br><br>\n\n## 다운로드 및 실행"))
-        self.assertIn("DAI-2.0.0-rc.1.zip", body)
+        self.assertTrue(body.startswith("DAI v2.0.0-rc.1<br><br>\n\n## 다운로드 및 설치"))
+        self.assertIn("/download/v2.0.0-rc.1/DAI-Setup-2.0.0-rc.1.pyz", body)
         self.assertTrue(body.endswith("\n\n**전체 변경 내역** — [v1.0.1...v2.0.0-rc.1]"
                                       "(https://github.com/example/DAI/compare/v1.0.1...v2.0.0-rc.1)<br><br>\n"))

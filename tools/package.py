@@ -1,6 +1,7 @@
 """Build a deterministic release from the distribution files only."""
 import argparse
 import hashlib
+import io
 from pathlib import Path
 import sys
 import zipfile
@@ -10,6 +11,21 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "kit/.harness"))
 from github_release import release_number, repository
 from dai_stdio import configure_utf8
+
+
+def build_setup(repo, version):
+    """Pack the wizard with the same release verification code the updater uses."""
+    repository(repo)
+    release_number(version)
+    files = {"__main__.py": f"from setup_dai import main\nmain({repo!r}, {version!r})\n".encode("utf-8")}
+    for path in (ROOT / "tools/setup_dai.py", ROOT / "kit/.harness/github_release.py",
+                 ROOT / "kit/.harness/dai_stdio.py"):
+        files[path.name] = path.read_bytes().replace(b"\r\n", b"\n")
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+    return output.getvalue()
 
 
 def build(repo, tag, destination):

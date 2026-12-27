@@ -56,20 +56,23 @@ def render_notes(source, version, repo, previous=None, *, target=None):
     changes = source.removeprefix("\ufeff").replace("\r\n", "\n").strip()
     if not changes:
         raise ValueError("Write the changes for this version before publishing")
-    if re.search(r"^##[ \t]+(주요 기능|편의 기능|시스템 요구 사항|실행 방법|다운로드 및 실행|전체 변경 내역)[ \t]*$", changes, re.M):
+    if re.search(r"^##[ \t]+(주요 기능|편의 기능|시스템 요구 사항|실행 방법|다운로드 및 실행|다운로드 및 설치|전체 변경 내역)[ \t]*$", changes, re.M):
         raise ValueError("Include only changes, without product or download sections")
     changes = changes.replace("{{VERSION}}", version)
     changes = re.sub(r"^##[ \t]+업데이트 안내[ \t]*$", "## 참고 사항", changes, flags=re.M)
     if "{{" in changes or "}}" in changes:
         raise ValueError("Unknown placeholder in release notes")
 
+    installer = f"DAI-Setup-{version}.pyz"
+    url = f"https://github.com/{repo}/releases/download/v{version}/{installer}"
     sections = [
         changes,
-        "## 다운로드 및 실행",
-        f"아래 **Assets**에서 `DAI-{version}.zip`과 `SHA256SUMS`를 다운로드하세요. "
-        "체크섬을 확인하고 압축을 푼 폴더에서 아래 명령을 실행하세요. "
-        "`/path/to/project`는 설치할 Git 저장소의 경로로 바꿔 주세요.\n\n"
-        "```sh\npython -I install.py /path/to/project --agent codex\n```",
+        "## 다운로드 및 설치",
+        f"1. [**DAI 설치 도우미**]({url})를 내려받아 여세요. ZIP은 따로 받을 필요가 없습니다.\n"
+        "2. Git 프로젝트 폴더와 에이전트를 선택하고 **설치**를 누르세요.\n"
+        "3. 설치가 끝나면 에이전트에서 훅을 검토하고 승인한 뒤 새 세션을 시작하세요.",
+        "파일이 열리지 않으면 다운로드 폴더의 터미널에서 실행하세요.",
+        f"```sh\npython -I {installer}\n```",
     ]
     if previous:
         base = previous["tag_name"]

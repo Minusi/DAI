@@ -86,7 +86,7 @@ class DraftRelease(unittest.TestCase):
     def test_first_draft_is_pinned_and_both_assets_match(self):
         original = (ROOT / "VERSION").read_bytes()
         self.create()
-        create, archive, sums = self.writes
+        create, archive, sums, installer = self.writes
         payload = json.loads(create.data)
         self.assertIs(payload["draft"], True)
         self.assertIs(payload["prerelease"], False)
@@ -97,6 +97,8 @@ class DraftRelease(unittest.TestCase):
         self.assertNotIn("/compare/", payload["body"])
         self.assertTrue(archive.full_url.endswith("?name=DAI-1.1.0.zip"))
         self.assertTrue(sums.full_url.endswith("?name=SHA256SUMS"))
+        self.assertTrue(installer.full_url.endswith("?name=DAI-Setup-1.1.0.pyz"))
+        self.assertIn("/download/v1.1.0/DAI-Setup-1.1.0.pyz", payload["body"])
         self.assertEqual(sums.data, f"{sha256(archive.data).hexdigest()}  DAI-1.1.0.zip\n".encode())
         self.assertIn("install.py", draft.unpack(archive.data, REPO, "1.1.0"))
         self.assertEqual((ROOT / "VERSION").read_bytes(), original)
@@ -143,7 +145,7 @@ class DraftRelease(unittest.TestCase):
             self.assertEqual(len(self.writes), 1)
 
     def test_bad_digest_never_reports_success(self):
-        for self.bad_asset in ["DAI-1.1.0.zip", "SHA256SUMS"]:
+        for self.bad_asset in ["DAI-1.1.0.zip", "SHA256SUMS", "DAI-Setup-1.1.0.pyz"]:
             with self.assertRaisesRegex(ValueError, "업로드"):
                 self.create()
             self.assertNotIn("Publish release", self.summary.getvalue())

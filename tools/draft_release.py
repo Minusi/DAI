@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "kit/.harness"))
 from dai_stdio import configure_utf8
-from package import build_version
+from package import build_setup, build_version
 from release_notes import previous_release, render_notes
 from github_release import release_number, repository, unpack
 
@@ -29,7 +29,7 @@ def api(repo, path, *, payload=None, asset=None):
     if asset is not None:
         host = "uploads.github.com"
         data = asset
-        content_type = "application/zip" if path.endswith(".zip") else "text/plain"
+        content_type = "application/zip" if path.endswith(".zip") else "application/octet-stream"
     request = Request(f"https://{host}/repos/{repo}/{path}", data=data, headers={
         "Accept": "application/vnd.github+json", "Content-Type": content_type, "User-Agent": "DAI-release",
     })
@@ -68,7 +68,7 @@ def prepare_assets(repo, version):
     if len(data) > 4_000_000 or sums != f"{sha256(data).hexdigest()}  {archive.name}\n".encode():
         raise ValueError("ZIP 크기 또는 SHA256SUMS를 확인하세요.")
     unpack(data, repo, version)
-    return {archive.name: data, "SHA256SUMS": sums}
+    return {archive.name: data, "SHA256SUMS": sums, f"DAI-Setup-{version}.pyz": build_setup(repo, version)}
 
 
 def create_draft(repo, version, sha, summary):
