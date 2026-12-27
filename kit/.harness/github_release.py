@@ -112,7 +112,7 @@ class GitHub:
         checksums = self.asset(item, "SHA256SUMS", 4096)
         data = self.asset(item, name, 4_000_000)
         expected = f"{hashlib.sha256(data).hexdigest()}  {name}"
-        if checksums.decode("ascii").strip() != expected:
+        if checksums.decode("utf-8").strip() != expected:
             raise ValueError("SHA256SUMS mismatch")
         return unpack(data, self.repo, version)
 
@@ -134,7 +134,7 @@ def unpack(data, repo, version):
                 raise ValueError("Invalid release archive")
             seen.add(entry.filename.lower())
             files[entry.filename] = archive.read(entry)
-    if (files.get("VERSION", b"").decode("ascii").strip() != version
-            or files.get("REPOSITORY", b"").decode("ascii").strip() != repo):
+    if (files.get("VERSION", b"").decode("utf-8").strip() != version
+            or files.get("REPOSITORY", b"").decode("utf-8").strip() != repo):
         raise ValueError("Release identity mismatch")
     return files

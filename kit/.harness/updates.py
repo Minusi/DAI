@@ -43,7 +43,7 @@ def options():
 
 
 def release(source):
-    version = (source / "VERSION").read_text(encoding="ascii").strip()
+    version = (source / "VERSION").read_text(encoding="utf-8").strip()
     number(version)
     return version
 
@@ -181,7 +181,7 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
             return "" if auto else f"DAI {installed} is up to date (release {latest})."
         status = message(installed, latest)
         patch = old[:2] == new[:2] and old[3] == new[3] == 3 and not item.get("prerelease")
-        held = HOLD.exists() and HOLD.read_text(encoding="ascii").strip() == latest
+        held = HOLD.exists() and HOLD.read_text(encoding="utf-8").strip() == latest
         if check or (auto and (mode != "auto" or not patch or held)):
             return status
         manifest = deploy.inspect_runtime(deploy.RUNTIME)
@@ -211,7 +211,7 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
     finally:
         if not dry_run:
             temp = CACHE.with_suffix(".tmp")
-            temp.write_text(json.dumps(record), encoding="utf-8")
+            temp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
             temp.replace(CACHE)
 
 
@@ -242,7 +242,7 @@ def command(root, args):
                     raise ValueError("Backup is from another repository")
                 number(previous["version"])
                 deploy.activate(root)
-                HOLD.write_text(info["version"], encoding="ascii")
+                HOLD.write_text(info["version"], encoding="utf-8")
                 print(f"Restored DAI {previous['version']}")
             return
         if args[1:] not in ([], ["--check"], ["--dry-run"]):

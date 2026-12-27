@@ -36,8 +36,8 @@ class ProjectPolicies(test_commit.InstalledRepo):
         later.write_text("팀 지침", encoding="utf-8")
         earlier = self.policies / "10-code.md"
         earlier.write_text("코드 지침", encoding="utf-8-sig")
-        (self.policies / "ignore.txt").write_text("ignore-this")
-        (self.policies / "empty.md").write_text(" ")
+        (self.policies / "ignore.txt").write_text("ignore-this", encoding="utf-8")
+        (self.policies / "empty.md").write_text(" ", encoding="utf-8")
         self.install("--agent", "codex", "--agent", "claude")
         cli = self.git("dai", "begin", "job")
         codex = self.event("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
@@ -59,7 +59,7 @@ class ProjectPolicies(test_commit.InstalledRepo):
 
     def test_independent_switches(self):
         self.policies.mkdir(exist_ok=True)
-        (self.policies / "rules.md").write_text("unique-policy")
+        (self.policies / "rules.md").write_text("unique-policy", encoding="utf-8")
         path = self.commit_config if self.commit_config.exists() else self.main
         path.write_bytes(path.read_bytes().replace(b"auto_commit = true", b"auto_commit = false"))
         context = self.git("dai", "begin", "off")
@@ -80,7 +80,7 @@ class ProjectPolicies(test_commit.InstalledRepo):
     def test_linked_policy_never_injected(self):
         self.policies.mkdir(exist_ok=True)
         outside = self.repo.parent / "outside.md"
-        outside.write_text("private text")
+        outside.write_text("private text", encoding="utf-8")
         try:
             os.symlink(outside, self.policies / "link.md")
         except OSError as error:

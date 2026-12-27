@@ -27,25 +27,25 @@ class Verification(test_commit.InstalledRepo):
         self.assertIn("--trust", self.git("dai", "verify", "--all", ok=False))
         self.assertFalse(marker.exists())
         self.git("dai", "verify", "--trust")
-        with config.open("a") as file:
+        with config.open("a", encoding="utf-8") as file:
             file.write('required = false\n')
         self.assertIn("--trust", self.git("dai", "verify", "--all", ok=False))
         self.assertFalse(marker.exists())
 
     def test_blocks_new_and_amend_until_pass(self):
-        self.configure(check("test", "from pathlib import Path; assert Path('src/a').read_text() == 'good', 'bad input'"))
+        self.configure(check("test", "from pathlib import Path; assert Path('src/a').read_text(encoding='utf-8') == 'good', 'bad input'"))
         context = self.event("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("git dai verify", context)
         item = self.repo / "src/a"
-        item.write_text("bad")
+        item.write_text("bad", encoding="utf-8")
         error = self.commit("new", "src/a", ok=False)
         self.assertIn("bad input", error)
         self.assertEqual(self.git("ls-files"), "")
-        item.write_text("good")
+        item.write_text("good", encoding="utf-8")
         self.commit("new", "src/a")
         self.event("Stop")
         self.event("UserPromptSubmit", 2)
-        item.write_text("bad")
+        item.write_text("bad", encoding="utf-8")
         self.assertIn("FAILED", self.commit("amend", "src/a", ok=False))
         self.assertEqual(self.git("show", "HEAD:src/a"), "good")
         self.assertIn("FAILED", self.git("dai", "verify", "--report"))
@@ -53,15 +53,15 @@ class Verification(test_commit.InstalledRepo):
     def test_verified_tree_excludes_other_staged_and_untracked(self):
         self.configure(check("isolate", "from pathlib import Path; assert not Path('user').exists(); "
                              "assert not Path('other').exists(); assert Path('src/탄막 [1]').exists()"))
-        (self.repo / "user").write_text("staged")
+        (self.repo / "user").write_text("staged", encoding="utf-8")
         self.git("add", "user")
-        (self.repo / "user").write_text("unstaged")
+        (self.repo / "user").write_text("unstaged", encoding="utf-8")
         self.git("dai", "begin", "first")
         (self.repo / "other").touch()
         (self.repo / "src/탄막 [1]").touch()
         self.git("dai", "new", "--session", "first", "-m", test_commit.TITLE, "--", "src/탄막 [1]")
         self.assertEqual(self.git("show", ":user"), "staged")
-        self.assertEqual((self.repo / "user").read_text(), "unstaged")
+        self.assertEqual((self.repo / "user").read_text(encoding="utf-8"), "unstaged")
         self.assertIn("PASSED", self.git("dai", "verify", "--report"))
 
     def test_generic_retry_budget(self):
@@ -123,36 +123,36 @@ class Verification(test_commit.InstalledRepo):
         self.assertIn("new", plan)
 
     def test_optional_pre_commit_sees_index_only(self):
-        self.configure(check("staged", "from pathlib import Path; assert Path('a').read_text() == 'ok'"),
+        self.configure(check("staged", "from pathlib import Path; assert Path('a').read_text(encoding='utf-8') == 'ok'"),
                        'scope="all"')
         self.install()
         item = self.repo / "a"
-        item.write_text("bad")
+        item.write_text("bad", encoding="utf-8")
         self.git("add", "a")
-        item.write_text("ok")
+        item.write_text("ok", encoding="utf-8")
         self.assertIn("FAILED", self.git("commit", "-m", test_commit.TITLE, ok=False))
         self.git("add", "a")
-        item.write_text("bad")
+        item.write_text("bad", encoding="utf-8")
         self.git("commit", "-m", test_commit.TITLE)
         self.assertEqual(self.git("show", "HEAD:a"), "ok")
 
     def test_change_during_check_blocks_commit(self):
         item = self.repo / "item"
-        self.configure(check("mutate", f"from pathlib import Path; Path({str(item)!r}).write_text('changed')"))
+        self.configure(check("mutate", f"from pathlib import Path; Path({str(item)!r}).write_text('changed', encoding='utf-8')"))
         self.event("UserPromptSubmit")
-        item.write_text("original")
+        item.write_text("original", encoding="utf-8")
         self.assertIn("changed", self.commit("new", "item", ok=False))
         self.assertEqual(self.git("rev-parse", "--revs-only", "HEAD"), "")
 
     def test_check_rewriting_tracked_snapshot_fails(self):
-        self.configure(check("rewrite", "from pathlib import Path; Path('a').write_text('new')"))
-        (self.repo / "a").write_text("old")
+        self.configure(check("rewrite", "from pathlib import Path; Path('a').write_text('new', encoding='utf-8')"))
+        (self.repo / "a").write_text("old", encoding="utf-8")
         self.assertIn("changed", self.git("dai", "verify", "--all", ok=False))
-        self.assertEqual((self.repo / "a").read_text(), "old")
+        self.assertEqual((self.repo / "a").read_text(encoding="utf-8"), "old")
 
     def test_dry_run_does_not_write_blobs(self):
         self.configure(check("test", "pass"), trust=False)
-        (self.repo / "file").write_text("temporary local input")
+        (self.repo / "file").write_text("temporary local input", encoding="utf-8")
         blob = self.git("hash-object", "file")
         self.assertIn("test", self.git("dai", "verify", "--dry-run"))
         self.git("cat-file", "-e", blob, ok=False)
@@ -175,12 +175,12 @@ class Verification(test_commit.InstalledRepo):
         self.configure(check("lint", "raise SystemExit(1)"))
         self.git("commit", "--allow-empty", "-m", test_commit.TITLE)
         hook = self.repo / ".git/hooks/pre-commit"
-        hook.write_text("my custom hook")
+        hook.write_text("my custom hook", encoding="utf-8")
         self.install()
         config = self.repo / ".dai/config.toml"
         config.write_bytes(config.read_bytes().replace(b"[verification]", b'[verification]\nscope="all"'))
         self.assertIn("Conflict", self.install(ok=False))
-        self.assertEqual(hook.read_text(), "my custom hook")
+        self.assertEqual(hook.read_text(encoding="utf-8"), "my custom hook")
 
     def test_disabled_dependency_error_and_fail_fast(self):
         self.configure(check("skip", "pass", "enabled=false")
@@ -231,16 +231,16 @@ class Verification(test_commit.InstalledRepo):
         self.assertIn("--trust", self.git("commit", "-m", test_commit.TITLE, ok=False))
 
     def test_fix_resume_only_failed_paths(self):
-        self.configure(check("test", "from pathlib import Path; assert Path('a').read_text()=='fixed'"),
+        self.configure(check("test", "from pathlib import Path; assert Path('a').read_text(encoding='utf-8')=='fixed'"),
                        "max_retries=0")
         (self.repo / "user").touch()
         self.git("dai", "begin", "job")
-        (self.repo / "a").write_text("wrong")
+        (self.repo / "a").write_text("wrong", encoding="utf-8")
         args = ("dai", "new", "--session", "job", "-m", test_commit.TITLE, "--")
         self.assertIn("FAILED", self.git(*args, "a", ok=False))
         self.git("dai", "end", "job")
         self.git("dai", "begin", "job")
-        (self.repo / "a").write_text("fixed")
+        (self.repo / "a").write_text("fixed", encoding="utf-8")
         self.assertIn("기존 변경", self.git(*args, "user", ok=False))
         self.git(*args, "a")
         self.assertEqual(self.git("show", "HEAD:a"), "fixed")
@@ -249,13 +249,13 @@ class Verification(test_commit.InstalledRepo):
     def test_fix_resume_protects_intervening_user_edits(self):
         self.configure(check("test", "raise SystemExit(1)"), "max_retries=0")
         self.event("UserPromptSubmit")
-        (self.repo / "a").write_text("ai")
+        (self.repo / "a").write_text("ai", encoding="utf-8")
         self.commit("new", "a", ok=False)
         self.event("Stop")
-        (self.repo / "a").write_text("user")
+        (self.repo / "a").write_text("user", encoding="utf-8")
         self.event("UserPromptSubmit", 2)
         self.assertIn("기존 변경", self.commit("new", "a", ok=False))
-        self.assertEqual((self.repo / "a").read_text(), "user")
+        self.assertEqual((self.repo / "a").read_text(encoding="utf-8"), "user")
 
     def test_fix_partial_settings_commit_cannot_skip_check(self):
         rules = self.configure(check("test", "pass"), split=True)
@@ -270,7 +270,7 @@ class Verification(test_commit.InstalledRepo):
     def test_fix_resume_rejects_user_staging(self):
         self.configure(check("test", "raise SystemExit(1)"), "max_retries=0")
         self.event("UserPromptSubmit")
-        (self.repo / "a").write_text("ai")
+        (self.repo / "a").write_text("ai", encoding="utf-8")
         self.commit("new", "a", ok=False)
         self.event("Stop")
         self.git("add", "a")

@@ -30,7 +30,7 @@ class InstalledRepo(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.install()
         (self.repo / "src").mkdir()
-        self.hooks = json.loads((self.repo / ".codex/hooks.json").read_text())["hooks"]
+        self.hooks = json.loads((self.repo / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
 
     def install(self, *args, ok=True):
         return self.command(sys.executable, "-I", str(ROOT / "install.py"), str(self.repo), *args, ok=ok)
@@ -66,7 +66,7 @@ class HookTests(InstalledRepo):
                                     capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(relative, result.stdout.decode())
-            path.write_text('{"hooks":{}}')
+            path.write_text('{"hooks":{}}', encoding="utf-8")
             self.git("dai", "doctor", ok=False)
             path.write_bytes(original)
         self.git("dai", "doctor")
@@ -78,7 +78,7 @@ class HookTests(InstalledRepo):
 import runpy, sys
 from pathlib import Path
 msg = Path('.git/msg')
-msg.write_text('[test][hook] message')
+msg.write_text('[test][hook] message', encoding="utf-8")
 reads = []
 def audit(event, args):
     if event == 'open' and Path(str(args[0])).name in ('VERSION', 'install.py', 'commit.md'):
@@ -108,9 +108,9 @@ assert not reads, reads
 
     def test_turn_and_amend(self):
         user = self.repo / "user.txt"
-        user.write_text("staged")
+        user.write_text("staged", encoding="utf-8")
         self.git("add", "user.txt")
-        user.write_text("unstaged")
+        user.write_text("unstaged", encoding="utf-8")
         self.assertIn("amend", self.event("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"])
         # A Codex tool call can have its own sandbox and temporary directory.
         other_temp = self.repo.parent / "tool temp"
@@ -119,7 +119,7 @@ assert not reads, reads
         self.assertNotIn("sessions/", self.git("status", "--porcelain"))
         self.assertIn("기존 변경", self.commit("new", "user.txt", ok=False))
         item = "src/탄막 [1].txt"
-        (self.repo / item).write_text("first")
+        (self.repo / item).write_text("first", encoding="utf-8")
         reminder = self.event("Stop")
         self.assertEqual(reminder["decision"], "block")
         self.event("UserPromptSubmit", prompt=reminder["reason"])
@@ -127,16 +127,16 @@ assert not reads, reads
         self.assertEqual(self.event("Stop", stop_hook_active=True), {})
         self.assertEqual(self.git("-c", "core.quotePath=false", "ls-tree", "--name-only", "-r", "HEAD"), item)
         self.event("UserPromptSubmit", 2)
-        (self.repo / item).write_text("second")
+        (self.repo / item).write_text("second", encoding="utf-8")
         self.commit("amend", item)
         self.assertEqual(self.event("Stop", 2), {})
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
         self.assertEqual(self.git("show", "HEAD:" + item), "second")
         self.assertEqual(self.git("show", ":user.txt"), "staged")
-        self.assertEqual(user.read_text(), "unstaged")
+        self.assertEqual(user.read_text(encoding="utf-8"), "unstaged")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.event("UserPromptSubmit", 3)
-        (self.repo / item).write_text("third")
+        (self.repo / item).write_text("third", encoding="utf-8")
         self.assertIn("원격", self.commit("amend", item, ok=False))
         self.commit("new", item)
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "2")
@@ -144,7 +144,7 @@ assert not reads, reads
     def test_manual_commit_and_no_retry_loop(self):
         self.git("commit", "--allow-empty", "-m", TITLE)
         self.event("UserPromptSubmit")
-        (self.repo / "new.txt").write_text("test")
+        (self.repo / "new.txt").write_text("test", encoding="utf-8")
         self.assertIn("하네스", self.commit("amend", "new.txt", ok=False))
         self.assertEqual(self.event("Stop", 2), {})
         self.assertEqual(self.event("Stop")["decision"], "block")
@@ -154,7 +154,7 @@ assert not reads, reads
     def test_head_changes_during_turn(self):
         self.event("UserPromptSubmit")
         self.git("commit", "--allow-empty", "-m", TITLE)
-        (self.repo / "new.txt").write_text("test")
+        (self.repo / "new.txt").write_text("test", encoding="utf-8")
         self.assertIn("HEAD", self.commit("new", "new.txt", ok=False))
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
 
@@ -166,25 +166,25 @@ assert not reads, reads
         other = self.repo / ".codex/hooks.json"
         config = json.loads(other.read_bytes())
         config["hooks"]["Stop"].append({"hooks": [{"type":"command", "command":"other"}]})
-        other.write_text(json.dumps(config))
+        other.write_text(json.dumps(config), encoding="utf-8")
         self.assertIn("0 files", self.install())
         self.assertEqual(json.loads(other.read_bytes()), config)
         self.assertIn("파트(카테고리)", self.event("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"])
         self.git("commit", "--allow-empty", "-m", TITLE, ok=False)
         self.git("commit", "--allow-empty", "-m", "web(api) new work")
         run = self.repo / SCRIPT
-        run.write_text("custom")
+        run.write_text("custom", encoding="utf-8")
         self.assertIn("Conflict", self.install(ok=False))
-        self.assertEqual(run.read_text(), "custom")
+        self.assertEqual(run.read_text(encoding="utf-8"), "custom")
 
     def local_release(self, *agents):
         source = self.repo.parent / "DAI 원본"
         source.mkdir()
         shutil.copytree(ROOT / "kit", source / "kit")
         shutil.copyfile(ROOT / "install.py", source / "install.py")
-        (source / "VERSION").write_text("1.9.0\n")
+        (source / "VERSION").write_text("1.9.0\n", encoding="utf-8")
         self.command(sys.executable, "-I", str(source / "install.py"), str(self.repo), *agents)
-        (source / "VERSION").write_text("1.10.0\n")
+        (source / "VERSION").write_text("1.10.0\n", encoding="utf-8")
         return source
 
     def test_detect_then_manually_update(self):
@@ -217,13 +217,13 @@ assert not reads, reads
 
     def test_update_errors_do_not_break_hooks(self):
         source = self.local_release()
-        (self.repo / SCRIPT).write_text("local edits")
+        (self.repo / SCRIPT).write_text("local edits", encoding="utf-8")
         self.assertIn("Conflict", self.git("dai", "update", ok=False))
         self.assertIn("Installed: 1.9.0", self.git("dai", "version"))
-        (source / "VERSION").write_text("1.8.0")
+        (source / "VERSION").write_text("1.8.0", encoding="utf-8")
         self.assertNotIn("git dai update", self.git("dai", "begin", "older"))
         self.git("dai", "update", ok=False)
-        (source / "VERSION").write_text("invalid")
+        (source / "VERSION").write_text("invalid", encoding="utf-8")
         self.git("dai", "update", ok=False)
         self.git("commit", "--allow-empty", "-m", TITLE)
         source.rename(self.repo.parent / "moved")
@@ -270,7 +270,7 @@ assert not reads, reads
         self.event("Stop")
         self.assertFalse(active[0].exists())
         for log in (self.repo / ".git/dai-state/logs").iterdir():
-            self.assertNotIn("private-text", log.read_text())
+            self.assertNotIn("private-text", log.read_text(encoding="utf-8"))
         report = self.command(sys.executable, "-I", SCRIPT, "doctor")
         self.assertIn("[PASS] Stop last event:", report)
 
@@ -278,9 +278,9 @@ assert not reads, reads
         folder = self.repo / ".git/hooks"
         folder.mkdir(exist_ok=True)
         hook = folder / "pre-push"
-        hook.write_text("original")
+        hook.write_text("original", encoding="utf-8")
         self.install()
-        self.assertEqual(hook.read_text(), "original")
+        self.assertEqual(hook.read_text(encoding="utf-8"), "original")
         self.assertTrue((folder / "commit-msg").exists())
         self.git("commit", "--allow-empty", "-m", "invalid", ok=False)
         self.git("commit", "--allow-empty", "-m", TITLE)
@@ -292,7 +292,7 @@ assert not reads, reads
         (project / ".codex").mkdir()
         hook = {"hooks": [{"type": "command", "command": "other"}]}
         config = project / ".codex/hooks.json"
-        config.write_text(json.dumps({"hooks": {"Stop": [hook]}}))
+        config.write_text(json.dumps({"hooks": {"Stop": [hook]}}), encoding="utf-8")
         ignore = project / ".gitignore"
         ignore.write_bytes(b"build/")
         cmd = [sys.executable, "-I", str(ROOT / "install.py"), str(project)]
@@ -312,21 +312,21 @@ assert not reads, reads
             "auto_amend = true", "auto_amend = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
         item = self.repo / "file.txt"
-        item.write_text("v1")
+        item.write_text("v1", encoding="utf-8")
         self.commit("new", item.name)
         self.event("Stop")
         self.event("UserPromptSubmit", 2)
-        item.write_text("v2")
+        item.write_text("v2", encoding="utf-8")
         self.assertIn("비활성화", self.commit("amend", item.name, ok=False))
         self.assertEqual(self.git("show", "HEAD:file.txt"), "v1")
-        self.assertEqual(item.read_text(), "v2")
+        self.assertEqual(item.read_text(encoding="utf-8"), "v2")
 
     def test_disabled_automation(self):
         file = self.repo / ".dai/commit.toml"
         file.write_text(file.read_text(encoding="utf-8").replace(
             "auto_commit = true", "auto_commit = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
-        (self.repo / "notes.md").write_text("work")
+        (self.repo / "notes.md").write_text("work", encoding="utf-8")
         self.commit("new", "notes.md", ok=False)
         self.assertEqual(self.event("Stop"), {})
 
@@ -342,7 +342,7 @@ assert not reads, reads
                          [".dai/commit.toml", ".dai/config.toml", ".dai/verification.toml"])
         self.assertIn("git dai new --session test1", self.git("dai", "begin", "test1"))
         item = project / "notes.txt"
-        item.write_text("first")
+        item.write_text("first", encoding="utf-8")
         self.git("dai", "new", "--session", "test1", "-m", TITLE, "--", item.name)
         self.git("dai", "end", "test1")
         self.install("--agent", "claude")
@@ -357,7 +357,7 @@ assert not reads, reads
 
         context = send("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         session = context.split("--session ")[1].split()[0]
-        item.write_text("second")
+        item.write_text("second", encoding="utf-8")
         self.git("dai", "amend", "--session", session, "-m", TITLE, "--", item.name)
         self.assertEqual(send("Stop"), {})
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")

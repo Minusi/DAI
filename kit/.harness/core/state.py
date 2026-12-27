@@ -86,11 +86,11 @@ def save(session, snapshot):
 
 def write(file, snapshot):
     temp = file.with_suffix(f".{os.getpid()}.tmp")
-    temp.write_text(json.dumps(snapshot), encoding="utf-8")
+    temp.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
     temp.replace(file)
 
 
 def record(event):
     directory = LOCAL / "logs"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / event).write_text(datetime.now(timezone.utc).isoformat(), encoding="ascii")
+    (directory / event).write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")

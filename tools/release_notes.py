@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "kit/.harness"))
 from github_release import release_number, repository
+from dai_stdio import configure_utf8
 
 
 def previous_release(pages):
@@ -104,4 +105,5 @@ def main():
 
 
 if __name__ == "__main__":
+    configure_utf8()
     main()

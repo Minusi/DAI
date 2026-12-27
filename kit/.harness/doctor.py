@@ -8,6 +8,10 @@ import tomllib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dai_stdio import configure_utf8
+
+configure_utf8()
+
 from core.git import ROOT, git
 from core.commit import CONFIG, EXAMPLE, validate
 from verification import runner
@@ -94,5 +98,5 @@ for event, key in (("UserPromptSubmit", "user_prompt_submit"), ("Stop", "stop"))
             report(f"{event} trust record (verify in /hooks)", trusted, True)
     if CONFIG["diagnostics"]["enabled"]:
         log = state.LOCAL / "logs" / event
-        report(f"{event} last event: " + (log.read_text() if log.exists() else "not observed"), log.exists(), True)
+        report(f"{event} last event: " + (log.read_text(encoding="utf-8") if log.exists() else "not observed"), log.exists(), True)
 sys.exit(bool(errors))

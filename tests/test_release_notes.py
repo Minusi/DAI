@@ -60,7 +60,7 @@ class ReleaseNotes(unittest.TestCase):
             directory = root / "release-notes"
             directory.mkdir()
             (directory / "unreleased.md").write_text("Draft", encoding="utf-8")
-            for file in ("tools/release_notes.py", "kit/.harness/github_release.py"):
+            for file in ("tools/release_notes.py", "kit/.harness/github_release.py", "kit/.harness/dai_stdio.py"):
                 (root / file).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / file, root / file)
             cmd = [sys.executable, "-I", str(root / "tools/release_notes.py"), "--repository", REPO,

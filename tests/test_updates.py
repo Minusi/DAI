@@ -42,8 +42,8 @@ class Releases(unittest.TestCase):
         self.source = source = self.base / "source"
         shutil.copytree(ROOT / "kit", source / "kit")
         shutil.copyfile(ROOT / "install.py", source / "install.py")
-        (source / "VERSION").write_text("1.2.0")
-        (source / "REPOSITORY").write_text(REPO)
+        (source / "VERSION").write_text("1.2.0", encoding="utf-8")
+        (source / "REPOSITORY").write_text(REPO, encoding="utf-8")
         self.run_command(sys.executable, "-I", str(source / "install.py"), str(self.repo))
         self.files = {file.relative_to(source).as_posix(): file.read_bytes()
                       for file in source.rglob("*") if file.is_file()}
@@ -68,7 +68,7 @@ class Releases(unittest.TestCase):
         item = dict(tag_name="v"+version, immutable=immutable, assets=[
             dict(name=name, id=10, state="uploaded", digest="sha256:"+digest),
             dict(name="SHA256SUMS", id=11, state="uploaded", digest="sha256:"+sha256(sums).hexdigest())])
-        (self.base / "release.json").write_text(json.dumps(item))
+        (self.base / "release.json").write_text(json.dumps(item), encoding="utf-8")
         (self.base / "10").write_bytes(data + b"broken" if corrupt else data)
         (self.base / "11").write_bytes(sums)
 
@@ -84,14 +84,14 @@ def get(self, path, limit, binary=False):
         from urllib.error import HTTPError
         raise HTTPError(path, 404, "Not Found", {}, None)
     assert self.repo == 'example/DAI'
-    with open('../calls','a') as f: print(path,file=f)
+    with open('../calls', 'a', encoding='utf-8') as f: print(path,file=f)
     if binary: return (Path('..')/path.split('/')[-1]).read_bytes()
     return json.loads(Path('../release.json').read_bytes())
 github_release.GitHub.get=get
 if sys.argv[1:] == ['test-hook']:
     sys.argv=sys.argv[:1]
     sys.stdin=io.TextIOWrapper(io.BytesIO(json.dumps(dict(hook_event_name='UserPromptSubmit',
-        session_id='test',turn_id='one')).encode()))
+        session_id='test',turn_id='one')).encode()), encoding='utf-8')
 runpy.run_path('.git/dai/run.py',run_name='__main__')
 """
         return self.run_command(sys.executable, "-I", "-c", code, *(["test-hook"] if hook else args), ok=ok)
@@ -100,13 +100,13 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         return json.loads((self.runtime / "update.json").read_bytes())["version"]
 
     def calls(self):
-        return (self.base / "calls").read_text().splitlines()
+        return (self.base / "calls").read_text(encoding="utf-8").splitlines()
 
     def expire(self):
         path = self.store / "check.json"
         cache = json.loads(path.read_bytes())
         cache["at"] -= 21600
-        path.write_text(json.dumps(cache))
+        path.write_text(json.dumps(cache), encoding="utf-8")
 
     def test_check_preview_patch_rollback_and_hold(self):
         self.fixture()
@@ -188,7 +188,7 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
                 self.assertEqual(self.version(), "1.2.0")
                 self.simulate("doctor")
         self.fixture()
-        (self.runtime / "policies/commit.md").write_text("user edits")
+        (self.runtime / "policies/commit.md").write_text("user edits", encoding="utf-8")
         self.assertIn("Conflict", self.simulate("update", ok=False))
 
     def test_fix_abandoned_session_does_not_block_update(self):
@@ -232,7 +232,7 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         self.assertEqual(self.calls()[-1], "/tags/v1.2.1")
 
     def install_dev(self, local=False):
-        (self.source / "VERSION").write_text(DEV)
+        (self.source / "VERSION").write_text(DEV, encoding="utf-8")
         if local:
             (self.source / "REPOSITORY").unlink()
         self.run_command(sys.executable, "-I", str(self.source / "install.py"), str(self.repo))
@@ -253,10 +253,10 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         self.assertEqual(policy.read_bytes(), previous + b"\nnew policy\n")
         self.assertEqual(self.version(), DEV)
         self.assertIn("up to date", self.simulate("update"))
-        (self.source / "VERSION").write_text("0.1.0")
+        (self.source / "VERSION").write_text("0.1.0", encoding="utf-8")
         self.simulate("update")
         self.assertEqual(self.version(), "0.1.0")
-        (self.source / "VERSION").write_text(DEV)
+        (self.source / "VERSION").write_text(DEV, encoding="utf-8")
         self.assertIn("downgrade", self.simulate("update", ok=False))
 
     def test_dev_first_release_manual_and_rollback(self):
@@ -304,17 +304,17 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         shutil.copyfile(ROOT / "README.md", self.source / "README.md")
         cmd = [sys.executable, "-I", str(self.source / "tools/package.py"), "--repository", REPO,
                "--out", str(self.base), "--tag"]
-        (self.source / "VERSION").write_text(DEV)
+        (self.source / "VERSION").write_text(DEV, encoding="utf-8")
         self.assertIn("development", self.run_command(*cmd, "v"+DEV, ok=False))
         self.assertFalse((self.base / f"DAI-{DEV}.zip").exists())
-        (self.source / "VERSION").write_text(version)
+        (self.source / "VERSION").write_text(version, encoding="utf-8")
         self.run_command(*cmd, "wrong", ok=False)
         self.run_command(*cmd, "v"+version)
         data = (self.base / f"DAI-{version}.zip").read_bytes()
         files = gh.unpack(data, REPO, version)
         self.assertIn("install.py", files)
         self.assertNotIn(".git/config", files)
-        self.assertIn(sha256(data).hexdigest(), (self.base / "SHA256SUMS").read_text())
+        self.assertIn(sha256(data).hexdigest(), (self.base / "SHA256SUMS").read_text(encoding="utf-8"))
         extracted = self.base / "reinstall"
         with zipfile.ZipFile(io.BytesIO(data)) as package:
             package.extractall(extracted)

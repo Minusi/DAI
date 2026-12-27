@@ -13,6 +13,7 @@ sys.path.insert(0, str(KIT / ".harness"))
 from core import settings
 from updates import development_digest, release
 from github_release import DEVELOPMENT, repository
+from dai_stdio import configure_utf8
 
 ALIAS = '!python -I "$(git rev-parse --git-common-dir)/dai/run.py"'
 EVENTS = ("UserPromptSubmit", "Stop")
@@ -129,7 +130,7 @@ def install(root, dry_run, agents, github=None):
     plan(manifest, (json.dumps(managed, indent=2, sort_keys=True) + "\n").encode())
     origin = KIT.parent / "REPOSITORY"
     if origin.exists():
-        packaged = repository(origin.read_text(encoding="ascii").strip())
+        packaged = repository(origin.read_text(encoding="utf-8").strip())
         if github and github != packaged:
             sys.exit("Repository does not match this release package.")
         github = packaged
@@ -140,7 +141,7 @@ def install(root, dry_run, agents, github=None):
         info["source"] = str(KIT.parent)
         if version == DEVELOPMENT:
             info["source_digest"] = development_digest(KIT.parent)
-    plan(runtime / "update.json", (json.dumps(info, indent=2) + "\n").encode())
+    plan(runtime / "update.json", (json.dumps(info, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
     # Retire only files previously installed in the private runtime. Agent
     # settings, shared hooks and files outside the manifest are never removed.
@@ -189,6 +190,7 @@ def install(root, dry_run, agents, github=None):
 
 
 if __name__ == "__main__":
+    configure_utf8()
     if sys.version_info < (3, 11):
         sys.exit("Python 3.11+ required")
     parser = argparse.ArgumentParser()

@@ -7,9 +7,10 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stderr.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dai_stdio import configure_utf8
+
+configure_utf8()
 
 from verification import gate
 from adapters import events
@@ -21,7 +22,8 @@ if __name__ == "__main__":
     try:
         args = sys.argv[1:]
         if not args or args == ["hook"]:
-            print(json.dumps(events.handle(json.load(sys.stdin.buffer), "hook" if args else "codex")))
+            event = json.loads(sys.stdin.read().removeprefix("\ufeff"))
+            print(json.dumps(events.handle(event, "hook" if args else "codex"), ensure_ascii=False))
         elif args[0] == "migrate":
             from core import migrate
             migrate.command(ROOT, args[1:])

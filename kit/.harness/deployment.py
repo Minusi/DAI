@@ -87,7 +87,7 @@ def candidate(files, current, info, version):
     if not {"run.py", "updates.py", "doctor.py", "core/commit.py", "adapters/events.py"} <= data.keys():
         raise ValueError("Incomplete DAI runtime")
     data["installed.json"] = json.dumps(manifest, indent=2, sort_keys=True).encode() + b"\n"
-    data["update.json"] = json.dumps(dict(info, version=version), indent=2).encode() + b"\n"
+    data["update.json"] = json.dumps(dict(info, version=version), indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
     return data
 
 

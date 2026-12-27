@@ -53,7 +53,7 @@ def command(args):
             print(name, json.dumps(vars(check), ensure_ascii=False))
         if opts.trust:
             runner.STORE.mkdir(parents=True, exist_ok=True)
-            runner.TRUST.write_text(plan.digest, encoding="ascii")
+            runner.TRUST.write_text(plan.digest, encoding="utf-8")
             print("Trusted verification settings for this worktree")
         return
     if not plan.enabled:

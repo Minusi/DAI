@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "kit/.harness"))
 from github_release import release_number, repository
+from dai_stdio import configure_utf8
 
 
 def build(repo, tag, destination):
-    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     release_number(version)
     if tag != f"v{version}":
         raise ValueError(f"Tag {tag} does not match VERSION {version}")
@@ -22,7 +23,7 @@ def build(repo, tag, destination):
 def build_version(repo, version, destination):
     """Stamp the distribution only. Keep the checkout at its development version."""
     release_number(version)
-    files = {"REPOSITORY": (repository(repo) + "\n").encode(), "VERSION": (version + "\n").encode("ascii")}
+    files = {"REPOSITORY": (repository(repo) + "\n").encode(), "VERSION": (version + "\n").encode("utf-8")}
     for path in [ROOT / "install.py", ROOT / "README.md", *(ROOT / "kit").rglob("*")]:
         if path.is_symlink():
             raise ValueError(f"Release contains link: {path}")
@@ -39,6 +40,7 @@ def build_version(repo, version, destination):
 
 
 if __name__ == "__main__":
+    configure_utf8()
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", required=True)
     versions = parser.add_mutually_exclusive_group(required=True)

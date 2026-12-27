@@ -17,7 +17,7 @@ TRUST = STORE / "trust"
 
 
 def trusted(plan):
-    return TRUST.is_file() and TRUST.read_text(encoding="ascii").strip() == plan.digest
+    return TRUST.is_file() and TRUST.read_text(encoding="utf-8").strip() == plan.digest
 
 
 def terminate(process):
@@ -36,6 +36,8 @@ def terminate(process):
 def invoke(root, check, log):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "DAI_GITHUB_TOKEN"}
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     with log.open("wb") as output:
         try:
             cwd = (root / check.working_directory).resolve(strict=True)
@@ -131,7 +133,7 @@ def execute(plan, snapshot, selected):
         raise
     finally:
         temp = folder / "report.json"
-        temp.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        temp.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         latest = folder / "latest.tmp"
         latest.write_bytes(temp.read_bytes())
         latest.replace(LATEST)

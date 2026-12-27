@@ -90,7 +90,7 @@ def guard(snapshot, mode):
     marker = git_dir / "codex-last-commit"
     options = []
     if mode == "amend":
-        if not current or not marker.exists() or marker.read_text().strip() != current:
+        if not current or not marker.exists() or marker.read_text(encoding="utf-8").strip() != current:
             sys.exit("하네스가 만든 직전 커밋만 amend할 수 있습니다.")
         if git("for-each-ref", "--contains", current, "--format=%(refname)", "refs/remotes", "refs/tags"):
             sys.exit("원격 추적 브랜치나 태그에 포함된 커밋은 amend할 수 없습니다.")
@@ -129,6 +129,6 @@ def commit(session):
         git("add", "--intent-to-add", "--", *untracked)
     # --only keeps unrelated staged changes out of the commit.
     result = git("commit", "--only", *options, "-m", args.message, "--", *files, extra_env=verified)
-    marker.write_text(head() + "\n", encoding="ascii")
+    marker.write_text(head() + "\n", encoding="utf-8")
     state.pending(args.session).unlink(missing_ok=True)
     print(result)

@@ -111,7 +111,7 @@ class Migration(test_commit.InstalledRepo):
     def test_rollback_after_doctor_failure(self):
         self.legacy()
         original = self.flat.read_bytes()
-        (self.repo / ".git/hooks/commit-msg").write_text("modified")
+        (self.repo / ".git/hooks/commit-msg").write_text("modified", encoding="utf-8")
         self.assertIn("doctor", self.git("dai", "migrate", ok=False))
         self.assertEqual(self.flat.read_bytes(), original)
         self.assertFalse(self.folder.exists())
@@ -132,7 +132,7 @@ class Migration(test_commit.InstalledRepo):
     def test_fix_backup_survives_second_failure(self):
         self.legacy()
         original = self.flat.read_bytes()
-        (self.repo / ".git/hooks/commit-msg").write_text("modified")
+        (self.repo / ".git/hooks/commit-msg").write_text("modified", encoding="utf-8")
         code = """
 import runpy, sys
 from pathlib import Path
