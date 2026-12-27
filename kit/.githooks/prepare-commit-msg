@@ -1,0 +1,4 @@
+#!/bin/sh
+if test -z "$2" && test "$GIT_EDITOR" != ":"; then
+    exec python -I .harness/run.py hint "$1"
+fi
