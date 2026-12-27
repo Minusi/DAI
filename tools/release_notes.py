@@ -49,7 +49,7 @@ def space_paragraphs(markdown):
     return "\n".join(lines).rstrip("\n")
 
 
-def render_notes(source, version, repo, previous=None):
+def render_notes(source, version, repo, previous=None, *, target=None):
     release_number(version)
     repository(repo)
     changes = source.removeprefix("\ufeff").replace("\r\n", "\n").strip()
@@ -76,7 +76,9 @@ def render_notes(source, version, repo, previous=None):
         if not base.startswith("v") or base == f"v{version}":
             raise ValueError(f"Invalid previous release tag: {base}")
         comparison = f"{base}...v{version}"
-        sections.append(f"**전체 변경 내역** — [{comparison}](https://github.com/{repo}/compare/{comparison})")
+        # A draft has no tag yet. Link to the commit that the reviewer will publish.
+        head = target or f"v{version}"
+        sections.append(f"**전체 변경 내역** — [{comparison}](https://github.com/{repo}/compare/{base}...{head})")
     return space_paragraphs("\n\n".join(sections))
 
 

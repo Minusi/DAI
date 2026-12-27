@@ -1,28 +1,47 @@
 name: Release DAI
+run-name: DAI v${{ inputs.version }} — ${{ github.ref_name }} 릴리스 초안
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'main 브랜치에서 v 없이 버전을 입력하세요 (예: 1.2.3 또는 1.2.3-rc.1).'
+        required: true
+        type: string
 permissions:
   contents: read
 
 jobs:
   test:
+    timeout-minutes: 20
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Check branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run workflow에서 main 브랜치를 선택하세요."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
+      - name: Validate release version
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: python -I tools/draft_release.py --check
       - run: python -I -m unittest discover -s tests -v
 
-  publish:
+  draft:
+    name: Prepare release draft for review
     needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: dai-draft-${{ inputs.version }}
     permissions:
       contents: write
     steps:
@@ -32,25 +51,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
-      - name: Prepare release notes
+      - name: Build and attach verified assets to an unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
-          python -I tools/release_notes.py --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" \
-            --history "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/notes.md"
-      - name: Validate tag and build
-        run: python -I tools/package.py --repository "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME"
-      - name: Publish ZIP and checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "DAI $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
-            "${flags[@]}" dist/DAI-*.zip dist/SHA256SUMS
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .immutable)" != true ]]; then
-            echo "::error::Release published without immutability. Enable release immutability and publish a new version."
-            exit 1
-          fi
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: python -I tools/draft_release.py

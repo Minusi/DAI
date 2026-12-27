@@ -1,4 +1,4 @@
-"""Offline checks for the Markdown passed to gh release create."""
+"""Offline checks for the Markdown used in GitHub release drafts."""
 import json
 from pathlib import Path
 import shutil

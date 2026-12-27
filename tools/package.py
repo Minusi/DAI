@@ -16,8 +16,14 @@ def build(repo, tag, destination):
     release_number(version)
     if tag != f"v{version}":
         raise ValueError(f"Tag {tag} does not match VERSION {version}")
-    files = {"REPOSITORY": (repository(repo) + "\n").encode()}
-    for path in [ROOT / "install.py", ROOT / "README.md", ROOT / "VERSION", *(ROOT / "kit").rglob("*")]:
+    return build_version(repo, version, destination)
+
+
+def build_version(repo, version, destination):
+    """Stamp the distribution only. Keep the checkout at its development version."""
+    release_number(version)
+    files = {"REPOSITORY": (repository(repo) + "\n").encode(), "VERSION": (version + "\n").encode("ascii")}
+    for path in [ROOT / "install.py", ROOT / "README.md", *(ROOT / "kit").rglob("*")]:
         if path.is_symlink():
             raise ValueError(f"Release contains link: {path}")
         if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
@@ -29,16 +35,21 @@ def build(repo, tag, destination):
             archive.writestr(zipfile.ZipInfo(name), files[name], compress_type=zipfile.ZIP_DEFLATED)
     checksum = hashlib.sha256(package.read_bytes()).hexdigest()
     (destination / "SHA256SUMS").write_bytes(f"{checksum}  {package.name}\n".encode())
-    print(package)
+    return package
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", required=True)
-    parser.add_argument("--tag", required=True)
+    versions = parser.add_mutually_exclusive_group(required=True)
+    versions.add_argument("--tag", help="Require a matching checkout VERSION")
+    versions.add_argument("--version", help="Set the version inside the ZIP only")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     try:
-        build(args.repository, args.tag, args.out)
+        if args.version is not None:
+            print(build_version(args.repository, args.version, args.out))
+        else:
+            print(build(args.repository, args.tag, args.out))
     except ValueError as error:
         parser.error(str(error))

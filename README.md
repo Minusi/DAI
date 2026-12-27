@@ -5,9 +5,9 @@
 
 ## 버전 정책
 
-첫 배포 전에는 `VERSION`을 `0.0.0-dev`로 유지한다. 개발 이력은 Git 커밋으로 관리하고
-릴리스를 준비할 때만 번호를 정한다. 개발 버전은 모든 사전·정식 릴리스보다 낮게 취급한다.
-개발 버전으로 배포 ZIP을 만들거나 GitHub 업데이트 대상으로 지정할 수 없다.
+`main`의 `VERSION`은 `0.0.0-dev`로 유지한다. GitHub Actions에서 릴리스 초안을 만들 때 번호를
+입력하면 배포 ZIP 안의 `VERSION`에만 기록된다. 설치할 때는 릴리스에 첨부된 ZIP을 사용한다.
+개발 버전은 모든 사전·정식 릴리스보다 낮게 취급하며 배포 번호로 사용할 수 없다.
 
 이전에 임시 버전 번호로 설치한 프로젝트는 기존 에이전트와 업데이트 원본 옵션을 유지해
 개발 소스의 설치기를 한 번 다시 실행한다. 이전 설치본은 개발 버전 표기를 인식하지 못한다.
@@ -329,19 +329,19 @@ Git의 로컬 훅을 건너뛴 커밋에는 적용되지 않는다.
 
 ## 릴리스 만들기
 
-1. 첫 태그를 푸시하기 전에 [GitHub의 변경 불가 릴리스 설정](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)을 켠다.
-   저장소 Settings → General → Releases → Enable release immutability를 사용한다.
-   이후 발행한 릴리스에만 적용된다. 변경 가능한 배포본은 업데이터가 거부한다.
-2. 배포할 번호로 루트 `VERSION`을 바꾸고 테스트한다. 정식 버전은 `X.Y.Z`, 사전 버전은 `X.Y.Z-rc.N`,
-   `X.Y.Z-beta.N` 또는 `X.Y.Z-alpha.N` 형식이다.
-3. `release-notes/unreleased.md`에 작성한 초안을 `release-notes/v1.2.3.md`처럼 배포할 태그 이름으로 옮긴다.
-   사전 버전도 `release-notes/v1.2.3-rc.1.md`처럼 태그 전체를 쓴다.
-4. 변경을 커밋하고 배포할 커밋에 `v`와 버전으로 구성한 태그를 붙여 GitHub에 푸시한다.
-   예를 들어 `VERSION`이 `1.2.3`이면 태그는 `v1.2.3`이다.
+1. 첫 발행 전에 저장소 Settings → General → Releases에서 [Enable release immutability](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)를 켠다.
+   설정 이후 발행한 릴리스에만 적용된다. 업데이터는 변경 가능한 배포본을 거부한다.
+2. 배포할 코드와 릴리스 노트를 `main`에 올린다. 첫 배포에는 `release-notes/unreleased.md`를 사용할 수 있다.
+   이후에는 `release-notes/v1.2.3.md` 또는 `release-notes/v1.2.3-rc.1.md`처럼 버전별 파일을 준비한다.
+3. [Actions → Release DAI](https://github.com/Minusi/DAI/actions/workflows/release.yml)에서 **Run workflow**를 누르고 `main`을 선택한다.
+   버전은 앞에 `v` 없이 `1.2.3`처럼 입력한다. `1.2.3-alpha.1`, `1.2.3-beta.1`, `1.2.3-rc.1`은 사전 릴리스로 표시된다.
+4. Windows와 Ubuntu 테스트가 통과하면 실행 시점의 커밋으로 초안을 만든다. 실행 요약에서 초안 링크를 열고
+   대상 커밋, 노트, 사전 릴리스 여부, ZIP과 `SHA256SUMS` 검증 결과를 확인한다.
+5. 검토를 마치면 GitHub에서 직접 **Publish release**를 누른다. 태그는 발행할 때 생성된다.
 
-`.github/workflows/release.yml`은 Windows와 Ubuntu에서 테스트한 뒤 버전과 태그 일치 여부를 검증한다.
-통과하면 ZIP과 SHA256SUMS를 첨부해 릴리스를 발행하고 변경 불가 상태를 확인한다.
-사전 버전은 GitHub의 최신 정식 릴리스로 표시하지 않는다.
+브랜치나 태그를 푸시해도 자동 발행되지 않는다. 같은 버전의 초안, 릴리스 또는 태그가 이미 있거나
+직전 정식 릴리스와 동일한 커밋이면 중단한다. 업로드가 실패하면 미완성 초안이 남을 수 있다.
+실패한 초안은 발행하지 말고, 같은 번호로 다시 빌드하려면 해당 초안을 확인한 뒤 삭제한다.
 
 ### 릴리스 노트
 
@@ -350,11 +350,12 @@ Git의 로컬 훅을 건너뛴 커밋에는 적용되지 않는다.
 제품 소개와 시스템 요구 사항은 README에서 관리한다.
 
 각 본문 문단과 목록의 마지막 항목 끝에 `<br><br>`를 붙이고 다음 문단 앞에 빈 줄을 한 줄 둔다.
-미리보기와 발행 시 이 간격을 자동으로 맞춘다. 제목과 코드 블록에는 태그를 붙이지 않는다.
+미리보기와 초안 생성 시 이 간격을 자동으로 맞춘다. 제목과 코드 블록에는 태그를 붙이지 않는다.
 
-발행 시 `{{VERSION}}`을 실제 버전으로 바꾸고 `## 다운로드 및 실행`에 ZIP 이름과 설치 명령을 붙인다.
-이전에 발행한 정식 릴리스가 있으면 마지막에 해당 태그와 이번 태그의 **전체 변경 내역** 링크를 추가한다.
-태그에 해당하는 파일이 없거나 비어 있으면 발행을 중단한다. 초안이나 다른 버전의 노트를 대신 쓰지 않는다.
+초안 생성 시 `{{VERSION}}`을 입력한 버전으로 바꾸고 `## 다운로드 및 실행`에 ZIP 이름과 설치 명령을 붙인다.
+직전 정식 릴리스가 있으면 해당 태그와 실행 커밋을 비교하는 **전체 변경 내역** 링크를 추가한다.
+버전별 파일을 우선 사용한다. 아직 발행된 릴리스가 없고 버전별 파일도 없을 때만 `unreleased.md`를 읽는다.
+사용할 파일이 없거나 비어 있으면 초안을 만들지 않는다.
 
 `VERSION` 변경 없이 예시 번호로 초안을 미리 보려면 다음 명령을 실행한다.
 버전별 파일로 옮긴 뒤에는 `--preview`를 뺀다.
@@ -365,11 +366,11 @@ python -I tools/release_notes.py --repository Minusi/DAI --tag v1.2.3 --preview
 
 ### 테스트와 패키징
 
-테스트는 개발 중에도 실행할 수 있다. 아래 패키징 예시는 `VERSION`이 `1.2.3`일 때만 사용한다.
+아래 명령으로 로컬에서 테스트하고 예시 버전의 ZIP과 체크섬을 만들 수 있다.
 
 ```sh
 python -I -m unittest discover -s tests -v
-python -I tools/package.py --repository Minusi/DAI --tag v1.2.3
+python -I tools/package.py --repository Minusi/DAI --version 1.2.3
 ```
 
 공통 코드와 정책은 `kit/.harness/`에 있다. 테스트는 임시 Git 저장소와 모의 GitHub 응답을 사용한다.
