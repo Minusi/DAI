@@ -12,6 +12,9 @@ import urllib.request
 import zipfile
 
 
+DEVELOPMENT = "0.0.0-dev"
+
+
 def repository(name):
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*", name):
         raise ValueError("Expected GitHub OWNER/REPO")
@@ -19,6 +22,15 @@ def repository(name):
 
 
 def number(version):
+    """Order local development builds before every publishable version."""
+    if version == DEVELOPMENT:
+        return 0, 0, 0, -1, 0
+    return release_number(version)
+
+
+def release_number(version):
+    if version == DEVELOPMENT:
+        raise ValueError("A development build cannot be used as a release")
     match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?",
                          version if isinstance(version, str) else "", re.ASCII)
     if not match:
@@ -69,7 +81,7 @@ class GitHub:
             if item.get("draft") or not tag.startswith("v"):
                 continue
             try:
-                parts = number(tag[1:])
+                parts = release_number(tag[1:])
             except ValueError:
                 continue
             if channel == "stable" and (item.get("prerelease") or parts[3] != 3):
@@ -95,7 +107,7 @@ class GitHub:
         if item.get("immutable") is not True:
             raise ValueError("Release is not immutable. Enable immutable releases before publishing.")
         version = item["tag_name"][1:]
-        number(version)
+        release_number(version)
         name = f"DAI-{version}.zip"
         checksums = self.asset(item, "SHA256SUMS", 4096)
         data = self.asset(item, name, 4_000_000)
@@ -107,6 +119,7 @@ class GitHub:
 
 def unpack(data, repo, version):
     """Validate names before reading. Never extract arbitrary paths from the ZIP."""
+    release_number(version)
     files = {}
     seen = set()
     total = 0

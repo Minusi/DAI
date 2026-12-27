@@ -7,7 +7,7 @@ import time
 from urllib.error import HTTPError
 
 import deployment as deploy
-from github_release import GitHub, number, repository
+from github_release import DEVELOPMENT, GitHub, number, release_number, repository
 
 METADATA = deploy.RUNTIME / "update.json"
 CACHE = deploy.STORE / "check.json"
@@ -38,7 +38,7 @@ def options():
     if type(hours) is not int or hours < 1:
         raise ValueError("check_interval_hours must be a positive integer")
     if channel == "pinned":
-        number(pin)
+        release_number(pin)
     return mode, channel, pin, hours * 3600
 
 
@@ -46,6 +46,14 @@ def release(source):
     version = (source / "VERSION").read_text(encoding="ascii").strip()
     number(version)
     return version
+
+
+def development_digest(source):
+    """Track installable source changes even when VERSION stays fixed."""
+    files = [source / "install.py", *sorted((source / "kit").rglob("*"))]
+    contents = {file.relative_to(source).as_posix(): deploy.digest(file.read_bytes())
+                for file in files if file.is_file() and "__pycache__" not in file.parts}
+    return deploy.digest(json.dumps(contents, sort_keys=True).encode())
 
 
 def versions(report=False):
@@ -64,19 +72,21 @@ def versions(report=False):
         if not (source / "install.py").is_file():
             raise ValueError("Cannot find DAI install.py")
         latest = release(source)
+        changed = (installed == latest == DEVELOPMENT
+                   and info.get("source_digest") != development_digest(source))
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(f"DAI update check unavailable: {error}. {REINSTALL}") from error
     if report:
         print(f"Latest: {latest}")
-    return installed, latest, source, agents
+    return installed, latest, source, agents, changed
 
 
 def local_update(root, dry_run):
     try:
-        installed, latest, source, agents = versions()
+        installed, latest, source, agents, changed = versions()
     except ValueError as error:
         sys.exit(str(error))
-    if latest == installed:
+    if latest == installed and not changed:
         print(f"DAI {installed} is up to date.")
         return
     if number(latest) < number(installed):
@@ -86,7 +96,8 @@ def local_update(root, dry_run):
         command.extend(["--agent", agent])
     if dry_run:
         command.append("--dry-run")
-    print(f"{'Preview' if dry_run else 'Update'} DAI {installed} -> {latest} from {source}", flush=True)
+    target = "development changes" if changed else f"{installed} -> {latest}"
+    print(f"{'Preview' if dry_run else 'Update'} DAI {target} from {source}", flush=True)
     subprocess.run(command, check=True)
 
 
@@ -100,7 +111,9 @@ def cached(info, channel, pin):
     return {}
 
 
-def message(installed, latest):
+def message(installed, latest, changed=False):
+    if changed:
+        return "DAI development changes available. Manual update: git dai update"
     if latest and number(latest) > number(installed):
         return f"DAI {installed} -> {latest} available. Manual update: git dai update"
     return ""
@@ -111,8 +124,9 @@ def notice(report=False):
     try:
         info = metadata()
         mode, channel, pin, _ = options()
+        changed = False
         if "repository" not in info:
-            installed, latest, _, _ = versions(report)
+            installed, latest, _, _, changed = versions(report)
         else:
             installed = info["version"]
             record = cached(info, channel, pin)
@@ -120,10 +134,12 @@ def notice(report=False):
             if report:
                 print(f"Installed: {installed}\nGitHub: {info['repository']}\nChannel: {channel} ({mode})")
                 print(f"Latest (cached): {latest or 'unknown'}")
+                if record.get("notice"):
+                    print(record["notice"])
                 if record.get("error"):
                     print(f"[WARN] Last update check: {record['error']}")
         if mode in ("auto", "notify") or (report and mode != "disabled"):
-            return message(installed, latest)
+            return message(installed, latest, changed)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         if report:
             return f"[WARN] {error}"
@@ -175,6 +191,12 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
         HOLD.unlink(missing_ok=True)
         return f"Updated DAI {installed} -> {latest}."
     except HTTPError as error:
+        # /latest also returns 404 before the first publication. Keep failed
+        # downloads, pinned lookups and explicit installs as errors.
+        if (error.code == 404 and installed == DEVELOPMENT and channel == "stable"
+                and "latest" not in record and (auto or check)):
+            record["notice"] = "No accessible GitHub release. Check publication and repository access."
+            return "" if auto else record["notice"]
         record["error"] = f"GitHub HTTP {error.code}"
         if error.code == 404:
             raise ValueError("No accessible GitHub release. Check publication, channel and repository access.") from error
@@ -225,8 +247,8 @@ def command(root, args):
             if "repository" in info:
                 print(remote(root, metadata(), check="--check" in args, dry_run="--dry-run" in args))
             elif "--check" in args:
-                installed, latest, _, _ = versions()
-                print(message(installed, latest) or f"DAI {installed} is up to date.")
+                installed, latest, _, _, changed = versions()
+                print(message(installed, latest, changed) or f"DAI {installed} is up to date.")
             else:
                 local_update(root, "--dry-run" in args)
     except Exception as error:

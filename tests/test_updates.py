@@ -19,7 +19,7 @@ import github_release as gh
 import deployment
 
 REPO = "example/DAI"
-VERSION = (ROOT / "VERSION").read_text().strip()
+DEV = "0.0.0-dev"
 
 
 def zip_bytes(files):
@@ -39,7 +39,7 @@ class Releases(unittest.TestCase):
         self.repo.mkdir()
         self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull)
         self.run_command("git", "init", "-q")
-        source = self.base / "source"
+        self.source = source = self.base / "source"
         shutil.copytree(ROOT / "kit", source / "kit")
         shutil.copyfile(ROOT / "install.py", source / "install.py")
         (source / "VERSION").write_text("1.2.0")
@@ -80,6 +80,9 @@ sys.dont_write_bytecode=True
 sys.path.insert(0, str(Path('.git/dai').resolve()))
 import github_release
 def get(self, path, limit, binary=False):
+    if Path('../http404').exists():
+        from urllib.error import HTTPError
+        raise HTTPError(path, 404, "Not Found", {}, None)
     assert self.repo == 'example/DAI'
     with open('../calls','a') as f: print(path,file=f)
     if binary: return (Path('..')/path.split('/')[-1]).read_bytes()
@@ -202,13 +205,87 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         self.simulate("update", "--check")
         self.assertEqual(self.calls()[-1], "/tags/v1.2.1")
 
+    def install_dev(self, local=False):
+        (self.source / "VERSION").write_text(DEV)
+        if local:
+            (self.source / "REPOSITORY").unlink()
+        self.run_command(sys.executable, "-I", str(self.source / "install.py"), str(self.repo))
+        self.assertIn("Installed: " + DEV, self.run_command("git", "dai", "version"))
+        self.run_command("git", "dai", "doctor")
+
+    def test_dev_local_change_without_version_bump(self):
+        self.install_dev(local=True)
+        self.assertIn("up to date", self.simulate("update", "--check"))
+        policy = self.runtime / "policies/commit.md"
+        previous = policy.read_bytes()
+        (self.source / "kit/.harness/policies/commit.md").write_bytes(previous + b"\nnew policy\n")
+        self.assertIn("git dai update", self.simulate("version"))
+        self.assertIn("available", self.simulate("update", "--check"))
+        self.assertIn("commit.md", self.simulate("update", "--dry-run"))
+        self.assertEqual(policy.read_bytes(), previous)
+        self.simulate("update")
+        self.assertEqual(policy.read_bytes(), previous + b"\nnew policy\n")
+        self.assertEqual(self.version(), DEV)
+        self.assertIn("up to date", self.simulate("update"))
+        (self.source / "VERSION").write_text("0.1.0")
+        self.simulate("update")
+        self.assertEqual(self.version(), "0.1.0")
+        (self.source / "VERSION").write_text(DEV)
+        self.assertIn("downgrade", self.simulate("update", ok=False))
+
+    def test_dev_first_release_manual_and_rollback(self):
+        self.install_dev()
+        self.fixture("0.0.1")
+        context = json.loads(self.simulate(hook=True))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(DEV + " -> 0.0.1", context)
+        self.assertEqual(self.calls(), ["/latest"])
+        self.assertEqual(self.version(), DEV)
+        self.clear_sessions()
+        self.simulate("update")
+        self.assertEqual(self.version(), "0.0.1")
+        self.simulate("rollback")
+        self.assertEqual(self.version(), DEV)
+
+    def test_dev_before_publication(self):
+        (self.base / "http404").touch()
+        self.assertIn("No accessible", self.simulate("update", "--check", ok=False))
+        self.install_dev()
+        self.assertIn("No accessible", self.simulate("update", "--check"))
+        self.assertIn("No accessible", self.simulate("version"))
+        self.assertIn("No accessible", self.simulate("update", ok=False))
+        self.assertEqual(self.version(), DEV)
+
+    def test_dev_is_never_a_release(self):
+        self.assertLess(gh.number(DEV), gh.number("0.0.0-alpha.0"))
+        for version in ("0.0.1-dev", "0.0.0-dev.1", "dev"):
+            with self.assertRaises(ValueError):
+                gh.number(version)
+        api = gh.GitHub(REPO)
+        item = dict(tag_name="v"+DEV, immutable=True)
+        with patch.object(api, "get", return_value=[item]):
+            with self.assertRaises(ValueError):
+                api.latest("preview")
+        with self.assertRaises(ValueError):
+            api.package(item)
+        self.config.write_bytes(self.config.read_bytes().replace(
+            b'channel = "stable"', b'channel = "pinned"\nversion = "0.0.0-dev"'))
+        self.assertIn("development", self.simulate("update", "--check", ok=False))
+        self.assertFalse((self.base / "calls").exists())
+
     def test_package_and_archive_safety(self):
-        cmd = [sys.executable, "-I", str(ROOT / "tools/package.py"), "--repository", REPO,
+        version = "1.2.0"
+        shutil.copytree(ROOT / "tools", self.source / "tools")
+        shutil.copyfile(ROOT / "README.md", self.source / "README.md")
+        cmd = [sys.executable, "-I", str(self.source / "tools/package.py"), "--repository", REPO,
                "--out", str(self.base), "--tag"]
+        (self.source / "VERSION").write_text(DEV)
+        self.assertIn("development", self.run_command(*cmd, "v"+DEV, ok=False))
+        self.assertFalse((self.base / f"DAI-{DEV}.zip").exists())
+        (self.source / "VERSION").write_text(version)
         self.run_command(*cmd, "wrong", ok=False)
-        self.run_command(*cmd, "v"+VERSION)
-        data = (self.base / f"DAI-{VERSION}.zip").read_bytes()
-        files = gh.unpack(data, REPO, VERSION)
+        self.run_command(*cmd, "v"+version)
+        data = (self.base / f"DAI-{version}.zip").read_bytes()
+        files = gh.unpack(data, REPO, version)
         self.assertIn("install.py", files)
         self.assertNotIn(".git/config", files)
         self.assertIn(sha256(data).hexdigest(), (self.base / "SHA256SUMS").read_text())
@@ -216,12 +293,12 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         with zipfile.ZipFile(io.BytesIO(data)) as package:
             package.extractall(extracted)
         self.run_command(sys.executable, "-I", str(extracted / "install.py"), str(self.repo))
-        self.assertEqual(self.version(), VERSION)
+        self.assertEqual(self.version(), version)
         self.assertIn("GitHub: " + REPO, self.run_command("git", "dai", "version"))
         with self.assertRaises(ValueError):
-            gh.unpack(data, "other/repo", VERSION)
+            gh.unpack(data, "other/repo", version)
         with self.assertRaises(ValueError):
-            gh.unpack(zip_bytes({"../outside": b"x"}), REPO, VERSION)
+            gh.unpack(zip_bytes({"../outside": b"x"}), REPO, version)
 
     def test_preview_and_version_order(self):
         api = gh.GitHub(REPO)

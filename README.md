@@ -3,6 +3,16 @@
 프로젝트별 작업 검증과 Git 커밋 규칙을 여러 AI 에이전트에서 공유한다. Git과 Python 3.11 이상이 필요하다.
 셸에서 `python`과 `git`을 모두 실행할 수 있어야 한다.
 
+## 버전 정책
+
+첫 배포 전에는 `VERSION`을 `0.0.0-dev`로 유지한다. 개발 이력은 Git 커밋으로 관리하고
+릴리스를 준비할 때만 번호를 정한다. 개발 버전은 모든 사전·정식 릴리스보다 낮게 취급한다.
+개발 버전으로 배포 ZIP을 만들거나 GitHub 업데이트 대상으로 지정할 수 없다.
+
+이전에 임시 버전 번호로 설치한 프로젝트는 기존 에이전트와 업데이트 원본 옵션을 유지해
+개발 소스의 설치기를 한 번 다시 실행한다. 이전 설치본은 개발 버전 표기를 인식하지 못한다.
+기존 프로젝트 설정은 유지된다.
+
 ## 설치
 
 DAI 루트에서 대상 저장소의 루트 경로를 지정한다.
@@ -54,12 +64,15 @@ mode = "auto"
 channel = "stable"
 check_interval_hours = 6
 # channel = "pinned"로 설정한 경우에만 아래 값을 추가한다.
-# version = "0.4.0"
+# version = "1.2.3"
 ```
 
 기존 프로젝트에 이 섹션이 없으면 위 기본값을 사용한다. 마지막 확인 후 **6시간이 지난 다음 작업 시작 시**
 Codex와 Claude Code의 `UserPromptSubmit` 또는 `git dai begin`에서 확인한다.
 컴퓨터가 대기 중일 때 별도 예약 작업을 실행하지 않는다. Git 커밋 훅은 로컬 캐시만 읽는다.
+개발 설치본의 기본 채널에서 첫 릴리스가 보이지 않으면 `git dai update --check`는
+접근 가능한 릴리스가 없다고 안내한다. 저장소 접근 권한도 확인한다.
+첫 릴리스가 감지되면 기본 설정에서 알림만 표시한다. `git dai update`로 전환한다.
 
 | 모드 | 동작 |
 | --- | --- |
@@ -90,7 +103,8 @@ git dai doctor            # 설치 파일과 훅 상태 확인
 ### 로컬 개발 원본
 
 릴리스 ZIP이 아닌 소스에서 `--github` 없이 설치하면 기존 로컬 모드가 유지된다.
-원본 폴더의 `VERSION`이 높으면 안내하고, `git dai update`로 해당 폴더의 설치기를 실행한다.
+원본 폴더의 `VERSION`이 높거나 양쪽이 모두 `0.0.0-dev`이면서 설치기와 `kit/`의 파일 구성이나
+내용이 바뀌면 안내한다. `git dai update --dry-run`으로 확인한 뒤 `git dai update`로 설치기를 실행한다.
 미커밋 변경도 포함되므로 신뢰하는 원본을 사용한다. GitHub의 자동 설치와 롤백은 이 모드에 적용되지 않는다.
 
 ## 다른 에이전트 연결
@@ -124,8 +138,8 @@ git dai end task-42
 
 ### 기존 설정 전환
 
-DAI 0.4.0 이상에서 대상 프로젝트 안에서 실행한다. 기존 `.dai.toml`도 계속 지원한다.
-0.2.x는 확장 구조를 읽을 수 없다. 변경을 공유하기 전에 함께 사용하는 설치본도 먼저 업데이트한다.
+대상 프로젝트 안에서 실행한다. 기존 `.dai.toml`도 계속 지원한다.
+이전 단일 설정 전용 설치본은 확장 구조를 읽을 수 없다. 변경을 공유하기 전에 함께 사용하는 설치본도 먼저 업데이트한다.
 
 ```sh
 git dai version
@@ -254,20 +268,20 @@ DAI는 HEAD에 지정한 경로만 반영한 임시 Git 인덱스를 만들고 �
 1. 첫 태그를 푸시하기 전에 [GitHub의 변경 불가 릴리스 설정](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)을 켠다.
    저장소 Settings → General → Releases → Enable release immutability를 사용한다.
    이후 발행한 릴리스에만 적용된다. 변경 가능한 배포본은 업데이터가 거부한다.
-2. 루트 `VERSION`을 올리고 테스트한다. 정식 버전은 `X.Y.Z`, 사전 버전은 `X.Y.Z-rc.N`,
+2. 배포할 번호로 루트 `VERSION`을 바꾸고 테스트한다. 정식 버전은 `X.Y.Z`, 사전 버전은 `X.Y.Z-rc.N`,
    `X.Y.Z-beta.N` 또는 `X.Y.Z-alpha.N` 형식이다.
 3. 변경을 커밋하고 배포할 커밋에 `v`와 버전으로 구성한 태그를 붙여 GitHub에 푸시한다.
-   예를 들어 `VERSION`이 `0.4.0`이면 태그는 `v0.4.0`이다.
+   예를 들어 `VERSION`이 `1.2.3`이면 태그는 `v1.2.3`이다.
 
 `.github/workflows/release.yml`은 Windows와 Ubuntu에서 테스트한 뒤 버전과 태그 일치 여부를 검증한다.
 통과하면 ZIP과 SHA256SUMS를 첨부해 릴리스를 발행하고 변경 불가 상태를 확인한다.
 사전 버전은 GitHub의 최신 정식 릴리스로 표시하지 않는다.
 
-아래 명령은 로컬 테스트와 패키징만 수행한다.
+테스트는 개발 중에도 실행할 수 있다. 아래 패키징 예시는 `VERSION`이 `1.2.3`일 때만 사용한다.
 
 ```sh
 python -I -m unittest discover -s tests -v
-python -I tools/package.py --repository Minusi/DAI --tag v0.4.0
+python -I tools/package.py --repository Minusi/DAI --tag v1.2.3
 ```
 
 공통 코드와 정책은 `kit/.harness/`에 있다. 테스트는 임시 Git 저장소와 모의 GitHub 응답을 사용한다.

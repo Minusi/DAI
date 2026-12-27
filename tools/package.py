@@ -8,12 +8,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "kit/.harness"))
-from github_release import number, repository
+from github_release import release_number, repository
 
 
 def build(repo, tag, destination):
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-    number(version)
+    release_number(version)
     if tag != f"v{version}":
         raise ValueError(f"Tag {tag} does not match VERSION {version}")
     files = {"REPOSITORY": (repository(repo) + "\n").encode()}
@@ -38,4 +38,7 @@ if __name__ == "__main__":
     parser.add_argument("--tag", required=True)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
-    build(args.repository, args.tag, args.out)
+    try:
+        build(args.repository, args.tag, args.out)
+    except ValueError as error:
+        parser.error(str(error))

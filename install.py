@@ -11,8 +11,8 @@ KIT = Path(__file__).resolve().parent / "kit"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / ".harness"))
 from core import settings
-from updates import release
-from github_release import repository
+from updates import development_digest, release
+from github_release import DEVELOPMENT, repository
 
 ALIAS = '!python -I "$(git rev-parse --git-common-dir)/dai/run.py"'
 EVENTS = ("UserPromptSubmit", "Stop")
@@ -129,6 +129,8 @@ def install(root, dry_run, agents, github=None):
         info["repository"] = repository(github)
     else:
         info["source"] = str(KIT.parent)
+        if version == DEVELOPMENT:
+            info["source_digest"] = development_digest(KIT.parent)
     plan(runtime / "update.json", (json.dumps(info, indent=2) + "\n").encode())
 
     for file, data in pending.items():
