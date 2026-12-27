@@ -14,7 +14,7 @@ python -I install.py /path/to/project --agent codex
 
 | 옵션 | Git으로 공유할 파일 | 자동 호출 |
 | --- | --- | --- |
-| `--agent generic` | `.dai.toml` | Git 훅 |
+| `--agent generic` | `.dai/config.toml`, `.dai/verification.toml` | Git 훅 |
 | `--agent codex` (기본) | 공통 설정과 `.codex/hooks.json`, `.codex/hooks/commit.py` | Git, 로컬 Codex |
 | `--agent claude` | 공통 설정과 `.claude/settings.json` | Git, Claude Code |
 
@@ -44,7 +44,7 @@ python -I install.py /path/to/project --agent codex --github Minusi/DAI
 ```
 
 설치 버전과 업데이트 원본은 Git 공용 디렉터리의 `dai/update.json`에 저장한다.
-프로젝트에서 수정할 수 있는 `.dai.toml`에는 배포 저장소를 지정하지 않는다.
+프로젝트 설정에는 배포 저장소를 지정하지 않는다.
 공개 저장소에는 인증이 필요 없다. 비공개 저장소는 선택적으로 `DAI_GITHUB_TOKEN` 환경 변수에
 해당 저장소의 Contents 읽기 권한을 가진 토큰을 제공한다. 설정 파일에 토큰을 쓰지 않는다.
 
@@ -54,7 +54,7 @@ mode = "auto"
 channel = "stable"
 check_interval_hours = 6
 # channel = "pinned"로 설정한 경우에만 아래 값을 추가한다.
-# version = "0.3.0"
+# version = "0.4.0"
 ```
 
 기존 프로젝트에 이 섹션이 없으면 위 기본값을 사용한다. 마지막 확인 후 **6시간이 지난 다음 작업 시작 시**
@@ -111,7 +111,42 @@ git dai end task-42
 
 ## 프로젝트 설정
 
-`.dai.toml`에서 자동 커밋, amend, 제목 형식, 파트, 예시, 진단 기록을 설정한다.
+신규 설치는 프로젝트 루트에 다음 두 파일을 만든다.
+
+```text
+.dai/
+├── config.toml          # 커밋 정책, 진단, 업데이트
+└── verification.toml    # 프로젝트별 검사와 실행 조건
+```
+
+검증 파일의 초기 내용은 안내 주석뿐이다. 검사 명령은 등록하지 않는다.
+두 설정 파일을 Git으로 공유할 수 있다. 기존 프로젝트는 업데이트와 재설치 후에도 현재 경로와 설정을 유지한다.
+
+### 기존 설정 전환
+
+DAI 0.4.0 이상에서 대상 프로젝트 안에서 실행한다. 기존 `.dai.toml`도 계속 지원한다.
+0.2.x는 확장 구조를 읽을 수 없다. 변경을 공유하기 전에 함께 사용하는 설치본도 먼저 업데이트한다.
+
+```sh
+git dai version
+git dai migrate --dry-run
+git dai migrate
+git status --short
+```
+
+- 미리보기는 설정을 파싱하고 변경할 경로를 출력한다. 적용하면 `.dai.toml`의 일반 설정은
+  `.dai/config.toml`로, `[verification]`과 `[checks.*]`는 `.dai/verification.toml`로 옮긴다.
+  이미 `.dai/config.toml`에 검증 규칙을 넣은 경우에도 분리할 수 있다.
+- 검증 규칙이 없으면 안내 주석만 담은 파일을 만든다. 기존 검증 파일이 있으면 겹치지 않는 섹션을 보존한다.
+  기본 설정 파일이 두 개이거나 검증 섹션이 중복되면 작업을 중단한다. 이미 전환된 상태에서는 아무것도 변경하지 않는다.
+- 전환 전후의 설정값과 검증 설정의 신뢰 기준이 일치하는지 비교하고 적용 후 `git dai doctor`를 실행한다.
+  파일 기록 또는 진단에 실패하면 원래 설정을 복원한다. 등록된 빌드나 테스트는 실행하지 않는다.
+- 작업 폴더의 최신 내용을 사용한다. Git 인덱스와 커밋은 변경하지 않는다.
+  변경 사항을 검토한 뒤 기존 파일 삭제와 새 파일 추가를 함께 커밋한다.
+
+### 커밋 정책
+
+`.dai/config.toml`에서 자동 커밋, amend, 제목 형식, 파트, 예시, 진단 기록을 설정한다.
 제목에 `{part}`, `{category}`, `{summary}`를 각각 한 번씩 쓰고 요약으로 끝낸다.
 `language`는 AI 작성 지침이다. Git은 형식과 선택적으로 파트 목록을 검사한다.
 `commit.enabled = false`는 자동 커밋과 제목 검증을 모두 끈다.
@@ -125,7 +160,7 @@ HEAD가 바뀌거나 병합 등이 진행 중이면 자동 커밋을 중단한�
 ## 작업 검증
 
 검증 설정이 없으면 기존 커밋 흐름을 유지한다. 아래 예시는 Python 프로젝트에서 문법을 확인한 뒤 테스트를 실행한다.
-프로젝트의 `.dai.toml`에 추가하고 실제 테스트 경로와 명령에 맞춰 수정한다.
+프로젝트의 `.dai/verification.toml`에 추가하고 실제 테스트 경로와 명령에 맞춰 수정한다.
 
 ```toml
 [verification]
@@ -162,8 +197,7 @@ include = ["**/*.cpp", "**/*.h", "**/*.cs", "**/*.uproject", "**/*.uplugin", "Sc
 timeout = 900
 ```
 
-설정이 길어지면 `.dai.toml`을 `.dai/config.toml`로 옮길 수 있다. 기본 설정 파일은 하나만 둔다.
-어느 쪽이든 검증 섹션을 `.dai/verification.toml`로 분리할 수 있다. 같은 최상위 섹션을 두 번 정의하면 오류가 난다.
+기존 단일 설정 파일에 검증 규칙이 들어 있다면 `git dai migrate`로 분리할 수 있다.
 
 ### 검토와 실행
 
@@ -223,7 +257,7 @@ DAI는 HEAD에 지정한 경로만 반영한 임시 Git 인덱스를 만들고 �
 2. 루트 `VERSION`을 올리고 테스트한다. 정식 버전은 `X.Y.Z`, 사전 버전은 `X.Y.Z-rc.N`,
    `X.Y.Z-beta.N` 또는 `X.Y.Z-alpha.N` 형식이다.
 3. 변경을 커밋하고 배포할 커밋에 `v`와 버전으로 구성한 태그를 붙여 GitHub에 푸시한다.
-   예를 들어 `VERSION`이 `0.3.0`이면 태그는 `v0.3.0`이다.
+   예를 들어 `VERSION`이 `0.4.0`이면 태그는 `v0.4.0`이다.
 
 `.github/workflows/release.yml`은 Windows와 Ubuntu에서 테스트한 뒤 버전과 태그 일치 여부를 검증한다.
 통과하면 ZIP과 SHA256SUMS를 첨부해 릴리스를 발행하고 변경 불가 상태를 확인한다.
@@ -233,7 +267,7 @@ DAI는 HEAD에 지정한 경로만 반영한 임시 Git 인덱스를 만들고 �
 
 ```sh
 python -I -m unittest discover -s tests -v
-python -I tools/package.py --repository Minusi/DAI --tag v0.3.0
+python -I tools/package.py --repository Minusi/DAI --tag v0.4.0
 ```
 
 공통 코드와 정책은 `kit/.harness/`에 있다. 테스트는 임시 Git 저장소와 모의 GitHub 응답을 사용한다.

@@ -49,7 +49,7 @@ class Releases(unittest.TestCase):
                       for file in source.rglob("*") if file.is_file()}
         self.runtime = self.repo / ".git/dai"
         self.store = self.repo / ".git/dai-updates"
-        self.config = self.repo / ".dai.toml"
+        self.config = self.repo / ".dai/config.toml"
 
     def run_command(self, *args, ok=True):
         result = subprocess.run(args, cwd=self.repo, env=self.env, capture_output=True)

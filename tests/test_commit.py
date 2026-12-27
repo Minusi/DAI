@@ -125,7 +125,7 @@ class HookTests(InstalledRepo):
 
 
     def test_updates_preserve_customizations_and_conflicts(self):
-        settings = self.repo / ".dai.toml"
+        settings = self.repo / ".dai/config.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "[{part}][{category}] {summary}", "{part}({category}) {summary}"), encoding="utf-8")
         other = self.repo / ".codex/hooks.json"
@@ -158,7 +158,7 @@ class HookTests(InstalledRepo):
         policy = runtime / "policies/commit.md"
         before = policy.read_bytes()
         (source / "kit/.harness/policies/commit.md").write_bytes(before + b"\nnew policy\n")
-        settings = self.repo / ".dai.toml"
+        settings = self.repo / ".dai/config.toml"
         customized = settings.read_bytes() + b"\n# custom\n"
         settings.write_bytes(customized)
         version = self.git("dai", "version")
@@ -213,7 +213,8 @@ class HookTests(InstalledRepo):
         self.assertIn("git dai update", commit_notice())
         self.git("dai", "update")
         self.assertNotIn("git dai update", commit_notice())
-        self.assertEqual(self.git("ls-files", "--others"), ".dai.toml")
+        self.assertEqual(self.git("ls-files", "--others").splitlines(),
+                         [".dai/config.toml", ".dai/verification.toml"])
         metadata = self.repo / ".git/dai/update.json"
         metadata.unlink()
         self.assertIn("install.py", self.git("dai", "update", ok=False))
@@ -271,7 +272,7 @@ class HookTests(InstalledRepo):
         self.assertEqual(handlers[0], hook)
 
     def test_amend_disabled_and_existing_files_preserved(self):
-        settings = self.repo / ".dai.toml"
+        settings = self.repo / ".dai/config.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(
             "auto_amend = true", "auto_amend = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
@@ -286,7 +287,7 @@ class HookTests(InstalledRepo):
         self.assertEqual(item.read_text(), "v2")
 
     def test_disabled_automation(self):
-        file = self.repo / ".dai.toml"
+        file = self.repo / ".dai/config.toml"
         file.write_text(file.read_text(encoding="utf-8").replace(
             "auto_commit = true", "auto_commit = false"), encoding="utf-8")
         self.event("UserPromptSubmit")
@@ -302,7 +303,8 @@ class HookTests(InstalledRepo):
         self.git("config", "user.name", "DAI")
         self.git("config", "user.email", "test@example.invalid")
         self.install("--agent", "generic")
-        self.assertEqual(self.git("ls-files", "--others"), ".dai.toml")
+        self.assertEqual(self.git("ls-files", "--others").splitlines(),
+                         [".dai/config.toml", ".dai/verification.toml"])
         self.assertIn("git dai new --session test1", self.git("dai", "begin", "test1"))
         item = project / "notes.txt"
         item.write_text("first")
@@ -326,11 +328,11 @@ class HookTests(InstalledRepo):
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "1")
         self.assertIn("Claude Stop registered once", self.git("dai", "doctor"))
 
-    def test_only_three_project_files(self):
+    def test_default_project_files(self):
         self.event("UserPromptSubmit")
         self.event("Stop")
         self.assertEqual(set(self.git("ls-files", "--others").splitlines()),
-                         {SCRIPT, ".dai.toml", ".codex/hooks.json"})
+                         {SCRIPT, ".dai/config.toml", ".dai/verification.toml", ".codex/hooks.json"})
         self.assertTrue((self.repo / ".git/hooks/commit-msg").is_file())
         self.assertIn("0 files", self.install())
 

@@ -13,12 +13,7 @@ def check(name, code, options=""):
 
 class Verification(test_commit.InstalledRepo):
     def configure(self, checks, options="", split=False, trust=True):
-        config = self.repo / ".dai.toml"
-        if split:
-            folder = self.repo / ".dai"
-            folder.mkdir()
-            config.rename(folder / "config.toml")
-            config = folder / "verification.toml"
+        config = self.repo / (".dai/verification.toml" if split else ".dai/config.toml")
         with config.open("a", encoding="utf-8") as file:
             file.write("\n[verification]\n" + options + "\n" + checks)
         if trust:
@@ -182,7 +177,7 @@ class Verification(test_commit.InstalledRepo):
         hook = self.repo / ".git/hooks/pre-commit"
         hook.write_text("my custom hook")
         self.install()
-        config = self.repo / ".dai.toml"
+        config = self.repo / ".dai/config.toml"
         config.write_bytes(config.read_bytes().replace(b"[verification]", b'[verification]\nscope="all"'))
         self.assertIn("Conflict", self.install(ok=False))
         self.assertEqual(hook.read_text(), "my custom hook")

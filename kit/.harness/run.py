@@ -22,6 +22,9 @@ if __name__ == "__main__":
         args = sys.argv[1:]
         if not args or args == ["hook"]:
             print(json.dumps(events.handle(json.load(sys.stdin.buffer), "hook" if args else "codex")))
+        elif args[0] == "migrate":
+            from core import migrate
+            migrate.command(ROOT, args[1:])
         elif args[0] == "verify":
             gate.command(args[1:])
         elif args == ["pre-commit"]:

@@ -86,7 +86,13 @@ def install(root, dry_run, agents, github=None):
 
     try:
         primary = settings.primary(root)
-        config = settings.load(root) if primary.exists() else {}
+        extra = root / ".dai/verification.toml"
+        if primary.exists():
+            config = settings.load(root)
+        else:
+            config = settings.parse((KIT / ".harness/config.toml").read_bytes(), read(extra))
+            if not extra.exists():
+                plan(extra, settings.DEFAULT_VERIFICATION)
         pre_commit = config.get("verification", {}).get("scope") == "all"
     except (ValueError, AttributeError) as error:
         sys.exit(f"Invalid DAI settings: {error}")

@@ -1,0 +1,146 @@
+"""Move project settings to .dai/ without staging or executing project commands."""
+import argparse
+from contextlib import ExitStack
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import tomllib
+
+from core import settings
+import deployment
+from verification.plan import Plan
+
+
+def split(source):
+    """Keep original TOML text, including comments, quoting and multiline values."""
+    main, globals_, tables = [], [], []
+    pending = statement = ""
+    section = None
+    target = main
+    for line in source.decode("utf-8").splitlines(keepends=True):
+        if not statement and (not line.strip() or line.lstrip().startswith("#")):
+            pending += line
+            continue
+        statement += line
+        # The complete document was already parsed. An incomplete logical
+        # statement here can only need more lines (e.g. an array or string).
+        try:
+            parsed = tomllib.loads(statement)
+        except tomllib.TOMLDecodeError:
+            continue
+        if statement.lstrip().startswith("["):
+            section = next(iter(parsed))
+        key = section if section is not None else next(iter(parsed))
+        if key in settings.VERIFICATION_KEYS:
+            target = globals_ if section is None else tables
+        else:
+            target = main
+        target.append(pending + statement)
+        pending = statement = ""
+    if statement:
+        raise ValueError("Could not safely split TOML statements")
+    target.append(pending)
+    return tuple("".join(part).encode() for part in (main, globals_, tables))
+
+
+def combine(parts):
+    result = b""
+    for part in parts:
+        if not part:
+            continue
+        if result and not result.endswith(b"\n"):
+            result += b"\n"
+        result += part
+    return result
+
+
+def prepare(root):
+    folder = root / ".dai"
+    source = settings.primary(root)
+    main = folder / "config.toml"
+    extra = folder / "verification.toml"
+    paths = (root / ".dai.toml", main, extra)
+    for path in (folder, *paths):
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError(f"Refusing linked settings: {path}")
+    before = {path: path.read_bytes() if path.exists() else None for path in paths}
+    original = before[source]
+    existing = before[extra]
+    config = settings.parse(original, existing)
+    plan = Plan(config)
+    primary, keys, tables = split(original)
+    verification = existing
+    if keys or tables:
+        # Dotted root assignments must precede any explicit table header.
+        verification = combine((keys, existing, tables))
+    elif existing is None:
+        verification = settings.DEFAULT_VERIFICATION
+    result = settings.parse(primary, verification)
+    if result != config or Plan(result).digest != plan.digest:
+        raise ValueError("Migration would change settings or verification trust")
+    after = {paths[0]: None, main: primary, extra: verification}
+    return before, after
+
+
+def apply(root, before, after):
+    folder = root / ".dai"
+    changed = [path for path in before if before[path] != after[path]]
+    with TemporaryDirectory(dir=root, prefix=".dai-migrate-") as temp, ExitStack() as undo:
+        if not folder.exists():
+            folder.mkdir()
+            undo.callback(folder.rmdir)
+        for path in changed:
+            if before[path] is None:
+                continue
+            if path.is_symlink() or path.read_bytes() != before[path]:
+                raise ValueError(f"Settings changed during migration: {path}")
+            saved = Path(temp) / path.name
+            path.rename(saved)
+            undo.callback(saved.rename, path)
+        for path in changed:
+            if after[path] is None:
+                continue
+            with path.open("xb") as file:
+                undo.callback(path.unlink, missing_ok=True)
+                file.write(after[path])
+            saved = Path(temp) / path.name
+            if path == folder / "config.toml" and not saved.exists():
+                saved = Path(temp) / ".dai.toml"
+            if saved.exists():
+                shutil.copymode(saved, path)
+        if settings.load(root) != settings.parse(after[folder / "config.toml"],
+                                                 after[folder / "verification.toml"]):
+            raise ValueError("Migrated settings did not match the preview")
+        doctor = Path(__file__).resolve().parents[1] / "doctor.py"
+        result = subprocess.run([sys.executable, "-I", str(doctor)], cwd=root)
+        if result.returncode:
+            raise ValueError("git dai doctor failed. Restoring original settings.")
+        undo.pop_all()
+
+
+def run(root, dry_run):
+    before, after = prepare(root)
+    if before == after:
+        print("DAI settings already use the expanded layout.")
+        return
+    for path, data in after.items():
+        if before[path] != data:
+            print("remove" if data is None else "write", path.relative_to(root).as_posix(), flush=True)
+    if not dry_run:
+        apply(root, before, after)
+        print("Migrated DAI settings. Review git status. Nothing was staged.")
+
+
+def command(root, args):
+    parser = argparse.ArgumentParser(prog="git dai migrate")
+    parser.add_argument("--dry-run", action="store_true")
+    options = parser.parse_args(args)
+    if options.dry_run:
+        return run(root, True)
+    try:
+        with deployment.exclusive():
+            run(root, False)
+    except RuntimeError as error:
+        raise ValueError(str(error)) from error
