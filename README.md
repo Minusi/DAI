@@ -5,6 +5,18 @@
 DAI의 표준 입출력과 텍스트 파일은 UTF-8을 사용한다. 설정과 작업 지침도 UTF-8로 저장한다.
 외부 검사 명령의 출력은 원본 그대로 로그에 보관하고, 화면에는 UTF-8로 읽어 표시한다.
 
+### 다른 환경에서 사용하기
+
+- Git 훅과 에이전트가 실행되는 환경에서도 `python`이 Python 3.11 이상을 가리켜야 한다.
+  `python --version`과 `git --version`으로 확인한다. Git 커밋에는 사용자 이름과 이메일 설정이 필요하다.
+- 일반 Git 작업 트리에서 설치한다. Git 공용 디렉터리와 훅 경로에 쓰기 권한이 필요하다.
+  같은 이름의 훅이나 `dai` 별칭이 이미 있으면 충돌을 먼저 해결한다.
+- 다른 PC에서 복제한 뒤에는 배포 ZIP으로 다시 설치하고 `git dai doctor`를 실행한다.
+  검사 명령에 필요한 도구와 SDK는 프로젝트별로 준비한다. 검증 명령을 검토하고 작업 트리마다 신뢰를 승인한다.
+- [DAI compatibility](https://github.com/Minusi/DAI/actions/workflows/compatibility.yml)는 Windows, Ubuntu, macOS에서
+  Python 3.11과 최신 안정 3.x로 테스트한다. 실제 ZIP 설치, 복제본, 연결 작업 트리, 줄바꿈과
+  사용자 지정 훅 경로를 검사한다. 릴리스 초안을 만들거나 발행하지 않는다.
+
 ## 버전 정책
 
 `main`의 `VERSION`은 `0.0.0-dev`로 유지한다. GitHub Actions에서 릴리스 초안을 만들 때 번호를

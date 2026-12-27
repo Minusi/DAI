@@ -138,8 +138,10 @@ import runpy, sys
 from pathlib import Path
 from unittest.mock import patch
 rename = Path.rename
+# Git returns a long path even when Windows started Python under an 8.3 alias.
+original_path = (Path.cwd() / '.dai.toml').resolve()
 def fail_restore(self, target):
-    if target == Path.cwd()/'.dai.toml':
+    if target.resolve() == original_path:
         raise PermissionError('restore blocked')
     return rename(self, target)
 sys.argv = ['run.py', 'migrate']

@@ -80,8 +80,14 @@ def install(root, dry_run, agents, github=None):
         current = read(target)
         if key:
             managed[key] = digest(data)
-            if target.exists() and digest(current) not in (digest(data), previous.get(key)):
-                sys.exit(f"Conflict. Existing file left intact: {target}")
+            if target.exists():
+                actual = digest(current)
+                if actual not in (managed[key], previous.get(key)):
+                    sys.exit(f"Conflict. Existing file left intact: {target}")
+                # Preserve the clone's checkout EOL for the tracked Python launcher.
+                # Git's shell hooks must still be written with LF shebangs.
+                if key == ".codex/hooks/commit.py" and actual == managed[key]:
+                    return
         if current != data:
             pending[target] = data
 
