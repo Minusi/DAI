@@ -1,6 +1,8 @@
 """Exercise reporting through the installed CLI and agent adapters."""
 import json
+from pathlib import Path
 import sys
+import unittest
 
 import test_commit
 
@@ -8,7 +10,7 @@ import test_commit
 class Reporting(test_commit.InstalledRepo):
     def setUp(self):
         super().setUp()
-        home = self.repo.parent / "home"
+        home = self.repo.parent.resolve() / "personal home"
         self.env.update(HOME=str(home), USERPROFILE=str(home))
         self.personal = home / ".dai/reporting.toml"
         self.personal.parent.mkdir(parents=True)
@@ -16,6 +18,54 @@ class Reporting(test_commit.InstalledRepo):
 
     def write(self, file, options):
         file.write_text("[reporting]\n" + options + "\n", encoding="utf-8")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows 8.3 paths")
+    def test_short_home_path_reads_personal_settings(self):
+        import ctypes
+        self.write(self.personal, 'style="tui"')
+        home = self.personal.parents[1]
+        short = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(home), short, len(short))
+        self.assertTrue(0 < length < len(short))
+        if Path(short.value) == home:
+            self.skipTest("8.3 file names disabled on this volume")
+        self.env.update(HOME=short.value, USERPROFILE=short.value)
+        result = self.git("dai", "doctor")
+        self.assertIn("Reporting: tui", result)
+        self.assertNotIn("Ignoring personal reporting.toml", result)
+
+    def test_linked_home_ignores_personal_settings(self):
+        self.write(self.personal, 'style="tui"')
+        home = self.personal.parents[1]
+        link = home.with_name("linked home")
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(home), str(link))
+            self.addCleanup(link.rmdir)
+        else:
+            link.symlink_to(home, target_is_directory=True)
+        self.env.update(HOME=str(link), USERPROFILE=str(link))
+        result = self.git("dai", "doctor")
+        self.assertIn("Ignoring personal reporting.toml", result)
+        self.assertIn("Reporting: default", result)
+
+    def test_linked_personal_settings_are_ignored(self):
+        target = self.personal.parents[1] / "outside"
+        target.mkdir()
+        self.write(target / "reporting.toml", 'style="tui"')
+        try:
+            self.personal.symlink_to(target / "reporting.toml")
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            # Without symlink privileges, exercise a junction at .dai instead.
+            import _winapi
+            self.personal.parent.rmdir()
+            _winapi.CreateJunction(str(target), str(self.personal.parent))
+            self.addCleanup(self.personal.parent.rmdir)
+        result = self.git("dai", "doctor")
+        self.assertIn("Ignoring personal reporting.toml: linked settings", result)
+        self.assertIn("Reporting: default", result)
 
     def test_precedence_and_agent_guidance(self):
         self.assertFalse(self.project.exists())

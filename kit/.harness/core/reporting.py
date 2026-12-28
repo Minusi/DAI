@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tomllib
@@ -17,11 +18,17 @@ class Options:
 
 
 def _layer(file):
-    if file.is_symlink() or file.parent.is_symlink():
-        raise ValueError("linked settings")
-    if not file.exists():
+    # resolve() also expands ordinary Windows 8.3 names. Check for links directly.
+    try:
+        for path in (*reversed(file.parents), file):
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or (
+                sys.platform == "win32" and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+            ):
+                raise ValueError("linked settings")
+    except FileNotFoundError:
         return {}
-    if not file.is_file() or file.resolve() != file or file.stat().st_size > 16384:
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 16384:
         raise ValueError("expected a regular file up to 16 KiB")
     data = tomllib.loads(file.read_text(encoding="utf-8-sig"))
     section = data.get("reporting")
