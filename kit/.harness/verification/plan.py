@@ -20,16 +20,24 @@ class Check:
     required: bool = True
     enabled: bool = True
     changes: bool = False
+    snapshot: str = "full"
+    additional_files: list = field(default_factory=list)
 
     def __post_init__(self):
         if not isinstance(self.command, str) or not self.command.strip():
             raise ValueError("Expected non-empty command")
-        for values in (self.args, self.include, self.exclude, self.depends_on):
+        for values in (self.args, self.include, self.exclude, self.depends_on, self.additional_files):
             if not isinstance(values, list) or any(not isinstance(v, str) or "\0" in v for v in values):
                 raise ValueError("Expected arrays of strings in check")
         if not self.include or any(not p or "\\" in p or p.startswith("/") or ".." in p.split("/")
-                                   for p in self.include + self.exclude):
+                                   for p in self.include + self.exclude + self.additional_files):
             raise ValueError("Use non-empty root-relative globs with forward slashes")
+        if self.snapshot not in ("full", "changed"):
+            raise ValueError("Expected snapshot = full or changed")
+        if self.additional_files and self.snapshot != "changed":
+            raise ValueError("additional_files requires snapshot = changed")
+        if any(PureWindowsPath(p).anchor for p in self.additional_files):
+            raise ValueError("Use root-relative additional_files")
         if not isinstance(self.working_directory, str) or not self.working_directory:
             raise ValueError("Expected working_directory")
         path = PureWindowsPath(self.working_directory)

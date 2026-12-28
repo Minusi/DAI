@@ -8,8 +8,8 @@ from tempfile import mkdtemp
 HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 
 
-def manifest(snapshot, check):
-    folder = Path(mkdtemp(prefix="changes-", dir=snapshot.root.parent))
+def manifest(snapshot, check, view):
+    folder = Path(mkdtemp(prefix="changes-", dir=snapshot.folder))
     diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color", "-M"]
     if snapshot.base:
         diff.append(snapshot.base)
@@ -27,8 +27,8 @@ def manifest(snapshot, check):
             target = folder / str(len(files))
             target.write_bytes(snapshot.raw("cat-file", "blob", old))
             before = str(target)
-        if new_mode.startswith("100"):
-            after = str(snapshot.root / path)
+        if new_mode.startswith("100") and (view.paths is None or path in view.paths):
+            after = str(view.root / path)
         hunks = []
         if old != new and (before or after):
             patch = snapshot.raw(*diff, "--unified=0", "--inter-hunk-context=0",

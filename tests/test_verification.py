@@ -12,6 +12,116 @@ def check(name, code, options=""):
 
 
 class Verification(test_commit.InstalledRepo):
+    def test_changed_only_matching_paths_and_extra_from_candidate(self):
+        (self.repo / "tools").mkdir()
+        script = self.repo / "tools/lint.py"
+        script.write_bytes(b"original")
+        (self.repo / "asset.uasset").write_bytes(b"asset")
+        (self.repo / "src/old.h").touch()
+        self.git("add", "tools", "asset.uasset", "src")
+        self.git("commit", "-m", test_commit.TITLE)
+        code = """
+import json, os
+from pathlib import Path
+name = 'src/탄막 [1].h'
+assert {p.as_posix() for p in Path('.').rglob('*') if p.is_file()} == {name, 'tools/lint.py'}
+assert Path('tools/lint.py').read_bytes() == b'original'
+item, = json.loads(Path(os.environ['DAI_CHANGES']).read_bytes())['files']
+assert item['path'] == name and Path(item['after']) == Path.cwd() / name
+"""
+        self.configure(check("lint", code, 'snapshot="changed"\nchanges=true\ninclude=["src/**/*.h"]\n'
+                             'exclude=["src/tmp.h"]\nadditional_files=["tools/**"]'))
+        script.write_bytes(b"unstaged")
+        self.git("dai", "begin", "job")
+        files = ["src/탄막 [1].h", "src/tmp.h", "asset.uasset"]
+        for name in files:
+            (self.repo / name).write_bytes(b"changed")
+        self.git("dai", "new", "--session", "job", "-m", test_commit.TITLE, "--", *files)
+        self.assertEqual(script.read_bytes(), b"unstaged")
+        self.assertIn("changed snapshot: 2 files", self.git("dai", "verify", "--report"))
+
+    def test_changed_staged_only_and_no_matching_inputs(self):
+        (self.repo / "helper").write_bytes(b"committed")
+        (self.repo / "asset").touch()
+        self.git("add", "helper", "asset")
+        self.git("commit", "-m", test_commit.TITLE)
+        code = """
+from pathlib import Path
+assert not Path('asset').exists()
+assert Path('helper').read_bytes() == b'committed'
+if Path('src/code.h').exists():
+    assert Path('src/code.h').read_bytes() == b'staged'
+"""
+        self.configure(check("code", code, 'snapshot="changed"\ninclude=["src/*.h"]\n'
+                             'additional_files=["helper"]'), 'scope="all"')
+        self.install()
+        self.assertIn("changed snapshot: 1 file]", self.git("dai", "verify", "--all"))
+        (self.repo / "src/code.h").write_bytes(b"staged")
+        self.git("add", "src/code.h")
+        (self.repo / "src/code.h").write_bytes(b"unstaged")
+        (self.repo / "helper").write_bytes(b"local")
+        self.git("commit", "-m", test_commit.TITLE)
+        self.assertIn("changed snapshot: 2 files", self.git("dai", "verify", "--report"))
+        self.assertEqual(self.git("show", "HEAD:src/code.h"), "staged")
+
+    def test_mixed_checkouts_isolate_inputs_and_share_same_scope_outputs(self):
+        (self.repo / "asset").touch()
+        (self.repo / "src/a.h").touch()
+        (self.repo / "src/b.cpp").touch()
+        header = 'snapshot="changed"\ninclude=["**/*.h"]'
+        self.configure(check("full", "from pathlib import Path; assert Path('asset').exists(); Path('built').touch()")
+                       + check("one", "from pathlib import Path; assert Path('src/a.h').exists(); "
+                               "assert not any(Path(p).exists() for p in ['src/b.cpp','asset','built']); "
+                               "Path('result').touch()", header)
+                       + check("two", "from pathlib import Path; assert Path('result').exists()",
+                               header + '\ndepends_on=["one"]')
+                       + check("other", "from pathlib import Path; assert Path('src/b.cpp').exists(); "
+                               "assert not Path('src/a.h').exists() and not Path('result').exists()",
+                               'snapshot="changed"\ninclude=["**/*.cpp"]')
+                       + check("last", "from pathlib import Path; assert Path('built').exists()",
+                               'snapshot="full"\ndepends_on=["full"]'))
+        self.assertEqual(self.git("dai", "verify").count("[PASSED]"), 5)
+
+    def test_changed_empty_and_rename_out_of_scope(self):
+        (self.repo / "src/a.h").write_bytes(b"rename")
+        (self.repo / "src/b.h").write_bytes(b"delete")
+        self.git("add", "src")
+        self.git("commit", "-m", test_commit.TITLE)
+        self.git("mv", "src/a.h", "other.txt")
+        (self.repo / "src/b.h").unlink()
+        code = """
+from pathlib import Path
+import json, os
+assert not list(Path.cwd().iterdir())
+items = json.loads(Path(os.environ['DAI_CHANGES']).read_bytes())['files']
+assert {i['status'] for i in items} == {'R','D'}
+assert all(i['after'] is None and Path(i['before']).is_file() for i in items)
+"""
+        self.configure(check("empty", code, 'snapshot="changed"\nchanges=true\ninclude=["src/*.h"]'))
+        self.assertIn("PASSED", self.git("dai", "verify"))
+
+    def test_changed_rejects_modified_inputs_and_deleted_extras(self):
+        (self.repo / "asset").touch()
+        (self.repo / "helper").touch()
+        (self.repo / "src/a").write_bytes(b"before")
+        opts = 'snapshot="changed"\ninclude=["src/**"]\nadditional_files=["helper"]'
+        self.configure(check("edit", "from pathlib import Path; Path('src/a').write_bytes(b'after')", opts)
+                       + check("delete", "from pathlib import Path; Path('helper').unlink()", opts))
+        for name in ("edit", "delete"):
+            self.assertIn("changed tracked", self.git("dai", "verify", name, ok=False))
+        self.assertEqual((self.repo / "src/a").read_bytes(), b"before")
+        self.assertTrue((self.repo / "helper").exists())
+
+    def test_changed_rejects_invalid_options(self):
+        config = self.repo / ".dai/verification.toml"
+        for option in ('snapshot="unknown"', 'additional_files=["file"]',
+                       'snapshot="changed"\nadditional_files="file"',
+                       'snapshot="changed"\nadditional_files=["../file"]',
+                       'snapshot="changed"\nadditional_files=["C:/file"]'):
+            with self.subTest(option=option):
+                config.write_text(check("bad", "pass", option), encoding="utf-8")
+                self.assertIn("checks.bad", self.git("dai", "verify", "--list", ok=False))
+
     def test_changes_candidate_only_and_amend(self):
         code = """
 import json, os

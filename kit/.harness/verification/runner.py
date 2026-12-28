@@ -34,8 +34,8 @@ def terminate(process):
         process.kill()
 
 
-def invoke(snapshot, check, log):
-    root = snapshot.root
+def invoke(snapshot, check, log, view):
+    root = view.root
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("GIT_") and k not in ("DAI_GITHUB_TOKEN", "DAI_CHANGES")}
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
@@ -44,7 +44,7 @@ def invoke(snapshot, check, log):
     with log.open("wb") as output:
         try:
             if check.changes:
-                env["DAI_CHANGES"] = str(manifest(snapshot, check))
+                env["DAI_CHANGES"] = str(manifest(snapshot, check, view))
             cwd = (root / check.working_directory).resolve(strict=True)
             if not cwd.is_relative_to(root):
                 raise ValueError("working_directory escapes verification directory")
@@ -68,6 +68,9 @@ def describe(result):
     extra = result.get("reason") or ""
     if result.get("code") is not None:
         extra = f'exit {result["code"]}'
+    if "snapshot_files" in result:
+        count = result["snapshot_files"]
+        extra += f" [changed snapshot: {count} {'file' if count == 1 else 'files'}]"
     return f'[{status}] {result["name"]} ({result["seconds"]:.2f}s) {extra}'.rstrip()
 
 
@@ -96,15 +99,14 @@ def execute(plan, snapshot, selected):
                   directory=str(folder), results=[], passed=False)
     failed = False
     try:
-        if selected:
-            snapshot.checkout()
-        else:
+        if not selected:
             print("[SKIPPED] No matching checks")
         for name, check in selected.items():
             start = monotonic()
             blocked = [dep for dep in check.depends_on if results[dep] != "PASSED"]
             log = folder / f"{len(results) + 1}.log"
             status, code, reason = "SKIPPED", None, ""
+            view = None
             if not check.enabled:
                 reason = "disabled"
             elif failed and plan.fail_fast:
@@ -112,10 +114,13 @@ def execute(plan, snapshot, selected):
             elif blocked:
                 reason = "blocked by " + ", ".join(blocked)
             else:
-                status, code = invoke(snapshot, check, log)
+                view = snapshot.checkout(check)
+                status, code = invoke(snapshot, check, log, view)
             results[name] = status
             item = dict(name=name, status=status, required=check.required, reason=reason,
                         code=code, seconds=round(monotonic() - start, 3))
+            if view is not None and view.paths is not None:
+                item["snapshot_files"] = len(view.paths)
             report["results"].append(item)
             bad = status != "PASSED"
             stream = sys.stderr if bad and check.required else sys.stdout
@@ -127,8 +132,8 @@ def execute(plan, snapshot, selected):
                 print(f"Log: {log}", file=stream)
             if bad and check.required and check.enabled:
                 failed = True
-            if status != "SKIPPED" and not (failed and plan.fail_fast):
-                snapshot.check_content()
+            if view is not None and not (failed and plan.fail_fast):
+                snapshot.check_content(view)
         if failed:
             raise ValueError("Required verification failed")
         snapshot.confirm()
