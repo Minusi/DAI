@@ -70,6 +70,10 @@ class GitHub:
         return data if binary else json.loads(data)
 
     def latest(self, channel, pin=None):
+        return self.candidates(channel, pin)[0]
+
+    def candidates(self, channel, pin=None):
+        """Published releases visible to this channel, in descending version order."""
         if channel == "preview":
             releases = self.get("?per_page=100", 4_000_000)
         else:
@@ -91,7 +95,7 @@ class GitHub:
             candidates.append(item)
         if not candidates:
             raise ValueError("No matching DAI release")
-        return max(candidates, key=lambda item: number(item["tag_name"][1:]))
+        return sorted(candidates, key=lambda item: number(item["tag_name"][1:]), reverse=True)
 
     def asset(self, item, name, limit):
         matches = [a for a in item["assets"] if a["name"] == name and a["state"] == "uploaded"]

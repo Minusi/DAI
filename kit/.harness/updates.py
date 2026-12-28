@@ -156,6 +156,24 @@ def report():
         print(status)
 
 
+def automatic_candidate(channel, installed, candidates):
+    """Select from newest to oldest. Development builds require explicit migration."""
+    if installed == DEVELOPMENT:
+        return None
+    old = number(installed)
+    for item in candidates:
+        new = release_number(item["tag_name"][1:])
+        if new <= old:
+            break
+        if channel == "preview":
+            if old[0] == new[0]:
+                return item
+        elif old[:2] == new[:2] and old[3] == new[3] == 3 and not item.get("prerelease"):
+            # Stable and pinned installations only accept final patch updates automatically.
+            return item
+    return None
+
+
 def remote(root, info, *, auto=False, check=False, dry_run=False):
     mode, channel, pin, interval = options()
     if mode == "disabled":
@@ -172,7 +190,8 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
     client = GitHub(info["repository"])
     record = {"key": [client.repo, channel, pin], "at": now}
     try:
-        item = client.latest(channel, pin)
+        candidates = client.candidates(channel, pin)
+        item = candidates[0]
         latest = item["tag_name"][1:]
         record["latest"] = latest
         new, old = number(latest), number(installed)
@@ -181,20 +200,28 @@ def remote(root, info, *, auto=False, check=False, dry_run=False):
                 raise ValueError("Refusing downgrade. Use git dai rollback for the previous installation.")
             return "" if auto else f"DAI {installed} is up to date (release {latest})."
         status = message(installed, latest)
-        patch = old[:2] == new[:2] and old[3] == new[3] == 3 and not item.get("prerelease")
-        held = HOLD.exists() and HOLD.read_text(encoding="utf-8").strip() == latest
-        if check or (auto and (mode != "auto" or not patch or held)):
+        if check or (auto and mode != "auto"):
+            return status
+        if auto:
+            item = automatic_candidate(channel, installed, candidates)
+            if item is None:
+                return status
+        target = item["tag_name"][1:]
+        if auto and HOLD.exists() and HOLD.read_text(encoding="utf-8").strip() == target:
             return status
         manifest = deploy.inspect_runtime(deploy.RUNTIME)
         files = client.package(item)
-        data = deploy.candidate(files, manifest, info, latest)
+        data = deploy.candidate(files, manifest, info, target)
         if dry_run:
             changed = [name for name, contents in data.items()
                        if not (deploy.RUNTIME / name).exists() or (deploy.RUNTIME / name).read_bytes() != contents]
-            return f"Preview DAI {installed} -> {latest}: " + ", ".join(sorted(changed))
+            return f"Preview DAI {installed} -> {target}: " + ", ".join(sorted(changed))
         deploy.activate(root, data)
         HOLD.unlink(missing_ok=True)
-        return f"Updated DAI {installed} -> {latest}."
+        result = f"Updated DAI {installed} -> {target}."
+        if target != latest:
+            result += "\n" + message(target, latest)
+        return result
     except HTTPError as error:
         # /latest also returns 404 before the first publication. Keep failed
         # downloads, pinned lookups and explicit installs as errors.

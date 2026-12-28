@@ -64,7 +64,8 @@ class Releases(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, output)
         return output
 
-    def fixture(self, version="1.2.1", broken=False, corrupt=False, immutable=True):
+    def fixture(self, version="1.2.1", broken=False, corrupt=False, immutable=True,
+                prerelease=False, others=()):
         files = dict(self.files, VERSION=version.encode())
         if broken:
             files["kit/.harness/doctor.py"] = b"raise SystemExit(2)"
@@ -72,10 +73,11 @@ class Releases(unittest.TestCase):
         digest = sha256(data).hexdigest()
         name = f"DAI-{version}.zip"
         sums = f"{digest}  {name}\n".encode()
-        item = dict(tag_name="v"+version, immutable=immutable, assets=[
+        item = dict(tag_name="v"+version, prerelease=prerelease, immutable=immutable, assets=[
             dict(name=name, id=10, state="uploaded", digest="sha256:"+digest),
             dict(name="SHA256SUMS", id=11, state="uploaded", digest="sha256:"+sha256(sums).hexdigest())])
         (self.base / "release.json").write_text(json.dumps(item), encoding="utf-8")
+        (self.base / "releases.json").write_text(json.dumps([item, *others]), encoding="utf-8")
         (self.base / "10").write_bytes(data + b"broken" if corrupt else data)
         (self.base / "11").write_bytes(sums)
 
@@ -93,6 +95,7 @@ def get(self, path, limit, binary=False):
     assert self.repo == 'example/DAI'
     with open('../calls', 'a', encoding='utf-8') as f: print(path,file=f)
     if binary: return (Path('..')/path.split('/')[-1]).read_bytes()
+    if path == '?per_page=100': return json.loads(Path('../releases.json').read_bytes())
     return json.loads(Path('../release.json').read_bytes())
 github_release.GitHub.get=get
 if sys.argv[1:] == ['test-hook']:
@@ -139,7 +142,7 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         for file in (self.repo / ".git/dai-state/sessions").glob("*.json"):
             file.unlink()
 
-    def test_six_hours_and_minor_manual_only(self):
+    def test_stable_six_hours_and_minor_manual_only(self):
         self.fixture("1.3.0")
         for _ in range(2):
             json.loads(self.simulate(hook=True))
@@ -152,6 +155,87 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
         self.clear_sessions()
         self.simulate("update")
         self.assertEqual(self.version(), "1.3.0")
+
+    def preview(self):
+        self.config.write_bytes(self.config.read_bytes().replace(
+            b'channel = "stable"', b'channel = "preview"'))
+
+    def test_preview_minor_and_prerelease_sequence(self):
+        self.preview()
+        for version, pre in (("1.3.0", False), ("1.3.1", True), ("1.4.0-alpha.1", True),
+                             ("1.4.0-beta.2", True), ("1.4.0-rc.1", True), ("1.4.0", False)):
+            with self.subTest(version=version):
+                self.fixture(version, prerelease=pre)
+                self.assertIn("Updated DAI", self.simulate(hook=True))
+                self.assertEqual(self.version(), version)
+                self.clear_sessions()
+                self.expire()
+        self.fixture("1.4.0-rc.2", prerelease=True)
+        self.simulate(hook=True)
+        self.assertEqual(self.version(), "1.4.0")
+        self.assertEqual(self.calls()[-1], "?per_page=100")
+
+    def test_preview_major_notice_and_compatible_release(self):
+        self.preview()
+        self.fixture("2.0.0-alpha.1", prerelease=True)
+        self.assertIn("Manual update", self.simulate(hook=True))
+        self.assertEqual(self.calls(), ["?per_page=100"])
+        self.assertEqual(self.version(), "1.2.0")
+        self.clear_sessions()
+        self.expire()
+        self.fixture("1.5.0-rc.1", prerelease=True, others=[
+            dict(tag_name="v2.0.0"), dict(tag_name="v1.6.0", draft=True), dict(tag_name="v1.4.0")])
+        context = self.simulate(hook=True)
+        self.assertEqual(self.version(), "1.5.0-rc.1")
+        self.assertIn("1.5.0-rc.1 -> 2.0.0", context)
+        self.assertIn("Latest (cached): 2.0.0", self.simulate("version"))
+        self.assertIn("1.5.0-rc.1 -> 2.0.0", self.simulate("update", "--check"))
+
+    def test_preview_preserves_development_installation(self):
+        self.install_dev()
+        self.preview()
+        self.fixture("0.2.0-beta.1", prerelease=True)
+        self.assertIn("Manual update", self.simulate(hook=True))
+        self.assertEqual(self.version(), DEV)
+        self.assertEqual(self.calls(), ["?per_page=100"])
+        self.clear_sessions()
+        self.simulate("update")
+        self.assertEqual(self.version(), "0.2.0-beta.1")
+        self.expire()
+        self.fixture("0.3.0")
+        self.simulate(hook=True)
+        self.assertEqual(self.version(), "0.3.0")
+
+    def test_preview_rollback_hold_and_notify_only(self):
+        self.preview()
+        self.fixture("1.3.0-beta.1", prerelease=True)
+        auto = self.config.read_bytes()
+        self.config.write_bytes(auto.replace(b'mode = "auto"', b'mode = "notify"'))
+        self.assertIn("Manual update", self.simulate(hook=True))
+        self.assertEqual(self.version(), "1.2.0")
+        self.config.write_bytes(auto)
+        self.clear_sessions()
+        self.expire()
+        self.simulate(hook=True)
+        self.assertEqual(self.version(), "1.3.0-beta.1")
+        self.clear_sessions()
+        self.simulate("rollback")
+        self.expire()
+        self.simulate(hook=True)
+        self.assertEqual(self.version(), "1.2.0")
+        self.assertEqual(self.calls().count("/assets/10"), 1)
+
+    def test_pinned_only_auto_installs_stable_patch(self):
+        template = self.config.read_bytes()
+        for version, pre in (("1.3.0", False), ("1.2.1-rc.1", True), ("1.2.1", True), ("1.2.1", False)):
+            with self.subTest(version=version, prerelease=pre):
+                self.config.write_bytes(template.replace(b'channel = "stable"',
+                    f'channel = "pinned"\nversion = "{version}"'.encode()))
+                self.fixture(version, prerelease=pre)
+                self.simulate(hook=True)
+                self.assertEqual(self.version(), "1.2.1" if (version, pre) == ("1.2.1", False) else "1.2.0")
+                self.clear_sessions()
+                self.expire()
 
     def test_update_lock_and_no_network_from_commit(self):
         self.fixture()
@@ -335,6 +419,10 @@ runpy.run_path('.git/dai/run.py',run_name='__main__')
 
     def test_preview_and_version_order(self):
         api = gh.GitHub(REPO)
+        for item in (dict(tag_name="v1.2.1", prerelease=True), dict(tag_name="v1.2.1-rc.1")):
+            with patch.object(api, "get", return_value=item):
+                with self.assertRaisesRegex(ValueError, "No matching"):
+                    api.latest("stable")
         with patch.object(api, "get", return_value=[dict(tag_name="v1.1.1"),dict(tag_name="v1.2.0-rc.2"),
                                                   dict(tag_name="v2.0.0", draft=True)]):
             self.assertEqual(api.latest("preview")["tag_name"], "v1.2.0-rc.2")
