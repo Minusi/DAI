@@ -19,6 +19,7 @@ class Check:
     timeout: int = 300
     required: bool = True
     enabled: bool = True
+    changes: bool = False
 
     def __post_init__(self):
         if not isinstance(self.command, str) or not self.command.strip():
@@ -36,8 +37,8 @@ class Check:
             raise ValueError("working_directory must be inside the project")
         if type(self.timeout) is not int or self.timeout < 1:
             raise ValueError("Expected positive timeout in seconds")
-        if type(self.enabled) is not bool or type(self.required) is not bool:
-            raise ValueError("Expected boolean enabled and required")
+        if not all(type(v) is bool for v in (self.enabled, self.required, self.changes)):
+            raise ValueError("Expected boolean enabled, required and changes")
 
     def matches(self, files):
         return any(any(match(path, p) for p in self.include)

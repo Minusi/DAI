@@ -12,6 +12,59 @@ def check(name, code, options=""):
 
 
 class Verification(test_commit.InstalledRepo):
+    def test_changes_candidate_only_and_amend(self):
+        code = """
+import json, os
+from pathlib import Path
+data = json.loads(Path(os.environ["DAI_CHANGES"]).read_bytes())
+assert data["version"] == 1 and data["tree"]
+item, = data["files"]
+assert item["path"] == "src/탄막 [1].h" and item["matches_after"]
+if data["base"] is None:
+    assert item["status"] == "A" and item["before"] is None
+    assert item["hunks"] == [{"old":[0,0], "new":[1,2]}], item
+else:
+    assert item["status"] == "M"
+    assert Path(item["before"]).read_bytes().splitlines() == [b"a",b"b"]
+    assert Path(item["after"]).read_bytes().splitlines() == [b"a"]
+    assert item["hunks"] == [{"old":[2,1], "new":[1,0]}], item
+"""
+        self.env["DAI_CHANGES"] = "stale"
+        self.configure(check("diff", code, 'changes=true\ninclude=["src/**/*.h"]\nexclude=["src/tmp.h"]')
+                       + check("plain", 'import os; assert "DAI_CHANGES" not in os.environ'))
+        name = "src/탄막 [1].h"
+        self.git("dai", "begin", "job")
+        (self.repo / name).write_bytes(b"a\nb\n")
+        (self.repo / "src/tmp.h").touch()
+        (self.repo / "src/unrelated.h").touch()
+        self.git("add", "src/unrelated.h")
+        self.git("dai", "new", "--session", "job", "-m", test_commit.TITLE, "--", name, "src/tmp.h")
+        self.git("dai", "begin", "next")
+        (self.repo / name).write_bytes(b"a\n")
+        self.git("dai", "amend", "--session", "next", "-m", test_commit.TITLE, "--", name)
+
+    def test_changes_rename_binary_and_delete(self):
+        (self.repo / "src/old.h").write_bytes(b"same")
+        (self.repo / "src/gone.h").write_bytes(b"\x00\xff")
+        self.git("add", "src")
+        self.git("commit", "-m", test_commit.TITLE)
+        self.git("mv", "src/old.h", "src/new.h")
+        (self.repo / "src/gone.h").unlink()
+        code = """
+import json, os
+from pathlib import Path
+items = {f["status"]:f for f in json.loads(Path(os.environ["DAI_CHANGES"]).read_bytes())["files"]}
+assert items["R"]["old_path"] == "src/old.h" and items["R"]["path"] == "src/new.h"
+assert items["R"]["hunks"] == [] and Path(items["R"]["after"]).is_file()
+assert items["D"]["after"] is None and Path(items["D"]["before"]).read_bytes() == bytes([0,255])
+"""
+        self.configure(check("diff", code, 'changes=true\ninclude=["src/*.h"]\nworking_directory="src"'))
+        self.assertIn("PASSED", self.git("dai", "verify"))
+
+    def test_changes_requires_boolean(self):
+        self.configure(check("lint", "pass", 'changes="true"'), trust=False)
+        self.assertIn("boolean", self.git("dai", "verify", "--list", ok=False))
+
     def configure(self, checks, options="", split=False, trust=True):
         config = self.repo / (".dai/verification.toml" if split else ".dai/config.toml")
         with config.open("a", encoding="utf-8") as file:

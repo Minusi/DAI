@@ -10,6 +10,7 @@ from tempfile import mkdtemp
 from time import monotonic
 
 from core.state import LOCAL
+from verification.changes import manifest
 
 STORE = LOCAL / "verification"
 LATEST = STORE / "latest.json"
@@ -33,13 +34,17 @@ def terminate(process):
         process.kill()
 
 
-def invoke(root, check, log):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "DAI_GITHUB_TOKEN"}
+def invoke(snapshot, check, log):
+    root = snapshot.root
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("GIT_") and k not in ("DAI_GITHUB_TOKEN", "DAI_CHANGES")}
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     with log.open("wb") as output:
         try:
+            if check.changes:
+                env["DAI_CHANGES"] = str(manifest(snapshot, check))
             cwd = (root / check.working_directory).resolve(strict=True)
             if not cwd.is_relative_to(root):
                 raise ValueError("working_directory escapes verification directory")
@@ -107,7 +112,7 @@ def execute(plan, snapshot, selected):
             elif blocked:
                 reason = "blocked by " + ", ".join(blocked)
             else:
-                status, code = invoke(snapshot.root, check, log)
+                status, code = invoke(snapshot, check, log)
             results[name] = status
             item = dict(name=name, status=status, required=check.required, reason=reason,
                         code=code, seconds=round(monotonic() - start, 3))

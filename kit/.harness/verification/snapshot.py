@@ -20,9 +20,12 @@ class Snapshot:
         self.paths = self.run("diff", "--cached", "--no-renames", "--name-only", "-z").split("\0")[:-1]
 
     def run(self, *args, root=ROOT):
+        return self.raw(*args, root=root).decode("utf-8")
+
+    def raw(self, *args, root=ROOT):
         env = dict(self.env, GIT_WORK_TREE=str(root))
         return subprocess.check_output(["git", "--literal-pathspecs", *args],
-                                       cwd=root, env=env).decode("utf-8")
+                                       cwd=root, env=env)
 
     def capture(self):
         if self.staged:
