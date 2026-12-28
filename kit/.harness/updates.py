@@ -7,6 +7,7 @@ import time
 from urllib.error import HTTPError
 
 import deployment as deploy
+from core.integrity import digest
 from github_release import DEVELOPMENT, GitHub, number, release_number, repository
 
 METADATA = deploy.RUNTIME / "update.json"
@@ -51,9 +52,9 @@ def release(source):
 def development_digest(source):
     """Track installable source changes even when VERSION stays fixed."""
     files = [source / "install.py", *sorted((source / "kit").rglob("*"))]
-    contents = {file.relative_to(source).as_posix(): deploy.digest(file.read_bytes())
+    contents = {file.relative_to(source).as_posix(): digest(file.read_bytes())
                 for file in files if file.is_file() and "__pycache__" not in file.parts}
-    return deploy.digest(json.dumps(contents, sort_keys=True).encode())
+    return digest(json.dumps(contents, sort_keys=True).encode())
 
 
 def versions(report=False):

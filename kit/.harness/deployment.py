@@ -1,6 +1,5 @@
 """Stage a verified runtime, preserve the installed one until its replacement passes."""
 from contextlib import contextmanager
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -9,6 +8,8 @@ import subprocess
 import sys
 import time
 from tempfile import TemporaryDirectory
+
+from core.integrity import digest
 
 RUNTIME = Path(__file__).resolve().parent
 STORE = RUNTIME.parent / "dai-updates"
@@ -50,10 +51,6 @@ def busy():
             except FileNotFoundError:
                 continue
     return False
-
-
-def digest(data):
-    return sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def inspect_runtime(runtime):

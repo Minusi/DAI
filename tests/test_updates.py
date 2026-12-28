@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "kit/.harness"))
 import github_release as gh
 import deployment
+from core import integrity
 
 REPO = "example/DAI"
 DEV = "0.0.0-dev"
@@ -31,6 +32,12 @@ def zip_bytes(files):
 
 
 class Releases(unittest.TestCase):
+    def test_managed_file_digest_compatibility(self):
+        expected = sha256(b"one\ntwo\n").hexdigest()
+        self.assertEqual(integrity.digest(b"one\r\ntwo\r\n"), expected)
+        self.assertEqual(integrity.digest(b"one\ntwo\n"), expected)
+        self.assertNotEqual(integrity.digest(b"one\rtwo\n"), expected)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="DAI release ")
         self.addCleanup(temp.cleanup)

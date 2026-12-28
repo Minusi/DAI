@@ -12,6 +12,64 @@ def check(name, code, options=""):
 
 
 class Verification(test_commit.InstalledRepo):
+    def test_shared_changes_across_filtered_views(self):
+        for name in ("a.h", "b.h", "ignored.cpp"):
+            (self.repo / "src" / name).write_bytes(name.encode() + b"\n")
+        self.git("add", "src")
+        self.git("commit", "-m", test_commit.TITLE)
+        for name in ("a.h", "b.h", "ignored.cpp"):
+            (self.repo / "src" / name).write_bytes(b"new\n")
+        saved = self.repo.parent / "first.json"
+        common = f"""
+import os,json
+from pathlib import Path
+saved = Path({str(saved)!r})
+manifest = Path(os.environ["DAI_CHANGES"])
+items = json.loads(manifest.read_bytes())["files"]
+item = items[0]
+assert item["path"] == "src/a.h" and Path(item["before"]).read_bytes().splitlines() == [b"a.h"]
+assert Path(item["after"]) == Path.cwd() / "src/a.h"
+assert item["hunks"] == [dict(old=[1,1],new=[1,1])]
+"""
+        first = common + """
+assert len(items) == 1
+saved.write_text(json.dumps(item), encoding="utf-8")
+manifest.write_bytes(b"{}")
+"""
+        second = common + """
+assert [f["path"] for f in items] == ["src/a.h", "src/b.h"]
+old = json.loads(saved.read_bytes())
+assert old["before"] == item["before"] and old["after"] != item["after"]
+"""
+        self.configure(check("one", first, 'changes=true\nsnapshot="changed"\ninclude=["src/a.h"]')
+                       + check("two", second, 'changes=true\ninclude=["src/*.h"]'))
+        trace = self.repo.parent / "trace.json"
+        self.env["GIT_TRACE2_EVENT"] = trace.as_posix()
+        self.git("dai", "verify")
+        events = (json.loads(line) for line in trace.read_bytes().splitlines())
+        calls = [e["argv"] for e in events if e["event"] == "start"]
+        diffs = [args for args in calls if "diff" in args and "--cached" in args]
+        self.assertEqual(sum("--unified=0" not in args for args in diffs), 1, diffs)
+        self.assertEqual(sum("--unified=0" in args for args in diffs), 2, diffs)
+        self.assertEqual(sum("cat-file" in args and "blob" in args for args in calls), 2)
+        self.assertFalse(Path(json.loads(saved.read_bytes())["before"]).exists())
+
+    def test_shared_changes_reject_modified_original(self):
+        source = self.repo / "src/code"
+        source.write_bytes(b"first\n")
+        self.git("add", "src")
+        self.git("commit", "-m", test_commit.TITLE)
+        source.write_bytes(b"second\n")
+        corrupt = r"""
+import os,json
+from pathlib import Path
+item, = json.loads(Path(os.environ["DAI_CHANGES"]).read_bytes())["files"]
+Path(item["before"]).write_bytes(b"first\r\n")
+"""
+        opts = 'changes=true\ninclude=["src/code"]'
+        self.configure(check("edit", corrupt, opts) + check("read", "pass", opts))
+        self.assertIn("modified a shared change original", self.git("dai", "verify", ok=False))
+
     def test_changed_only_matching_paths_and_extra_from_candidate(self):
         (self.repo / "tools").mkdir()
         script = self.repo / "tools/lint.py"

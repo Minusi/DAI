@@ -1,6 +1,5 @@
 """Shared entry points for git dai, the Git hooks and agent sessions."""
 import argparse
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -9,6 +8,7 @@ import sys
 
 from core import settings, state
 from core.git import ROOT, changes, git, head
+from core.integrity import digest
 from verification import runner
 from verification.plan import Plan
 from verification.snapshot import candidate
@@ -90,7 +90,7 @@ def require_message_hook():
     manifest = Path(__file__).resolve().parents[1] / "installed.json"
     expected = json.loads(manifest.read_bytes()).get(".githooks/commit-msg")
     if (not hook.is_file() or not os.access(hook, os.X_OK)
-            or sha256(hook.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != expected):
+            or digest(hook.read_bytes()) != expected):
         raise ValueError("Missing or modified commit-msg hook. Run git dai doctor.")
 
 

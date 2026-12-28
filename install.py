@@ -1,6 +1,5 @@
 """Install or update DAI in a Git working tree, preserving local policies."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,16 +10,13 @@ KIT = Path(__file__).resolve().parent / "kit"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(KIT / ".harness"))
 from core import settings
+from core.integrity import digest
 from updates import development_digest, release
 from github_release import DEVELOPMENT, repository
 from dai_stdio import configure_utf8
 
 ALIAS = '!python -I "$(git rev-parse --git-common-dir)/dai/run.py"'
 EVENTS = ("UserPromptSubmit", "Stop")
-
-
-def digest(data):
-    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def merge_hooks(current, agent):

@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from core.git import ROOT, git, head
+from verification.changes import Changes
 from verification.plan import match
 
 
@@ -32,7 +33,8 @@ class Snapshot:
         self.env = dict(os.environ, GIT_INDEX_FILE=str(folder / "index"),
                         GIT_DIR=git("rev-parse", "--absolute-git-dir").strip())
         self.tree = self.capture()
-        self.paths = self.run("diff", "--cached", "--no-renames", "--name-only", "-z").split("\0")[:-1]
+        self.changes = Changes(self)
+        self.paths = self.changes.paths
 
     def run(self, *args, root=ROOT):
         return self.raw(*args, root=root).decode("utf-8")

@@ -1,5 +1,4 @@
 """Read-only installation and event check. Does not grant hook trust."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ from dai_stdio import configure_utf8
 configure_utf8()
 
 from core.git import ROOT, git
+from core import integrity
 from core.commit import CONFIG, EXAMPLE, validate
 from verification import runner
 from verification.plan import Plan
@@ -43,7 +43,7 @@ for name, digest in manifest.items():
         file = runtime / name.removeprefix(".harness/")
     else:
         file = ROOT / name
-    valid = file.is_file() and hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == digest
+    valid = file.is_file() and integrity.digest(file.read_bytes()) == digest
     if name.startswith(".githooks/"):
         valid = valid and os.access(file, os.X_OK)
     if not valid:
