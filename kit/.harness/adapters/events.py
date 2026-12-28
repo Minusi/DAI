@@ -5,7 +5,7 @@ import uuid
 import updates
 
 from verification.plan import Plan
-from core import policies, state
+from core import policies, reporting, state
 from core.commit import COMMIT, CONFIG, policy
 from core.git import ROOT, changes
 
@@ -47,6 +47,7 @@ def handle(event, agent="codex"):
             if agent != "cli":
                 context += "\n사용자에게 안내만 하고 요청 없이 업데이트를 실행하지 않는다."
         context += policies.context(ROOT, CONFIG)
+        context += reporting.context()
         result = {"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}
     else:
         snapshot = state.read(session)

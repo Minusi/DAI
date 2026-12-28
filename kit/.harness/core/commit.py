@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from core import state, settings
+from core import reporting, state, settings
 from verification import gate
 from core.git import ROOT, changes, git, head
 
@@ -121,7 +121,7 @@ def commit(session):
         if name not in status or name in protected:
             sys.exit(f"기존 변경이거나 새 변경 파일이 아닙니다: {name}")
     os.utime(state.path(args.session))
-    verified = gate.before_commit(args.session, snapshot, files, status)
+    verified, checks = gate.before_commit(args.session, snapshot, files, status)
     if verified:
         guard(snapshot, args.mode)
     untracked = [name for name in files if status[name] == "??"]
@@ -129,6 +129,8 @@ def commit(session):
         git("add", "--intent-to-add", "--", *untracked)
     # --only keeps unrelated staged changes out of the commit.
     result = git("commit", "--only", *options, "-m", args.message, "--", *files, extra_env=verified)
-    marker.write_text(head() + "\n", encoding="utf-8")
+    revision = head()
+    marker.write_text(revision + "\n", encoding="utf-8")
     state.pending(args.session).unlink(missing_ok=True)
     print(result)
+    reporting.completed(args.mode, snapshot["head"], revision, checks)

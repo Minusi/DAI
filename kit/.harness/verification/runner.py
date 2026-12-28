@@ -138,6 +138,7 @@ def execute(plan, snapshot, selected):
             raise ValueError("Required verification failed")
         snapshot.confirm()
         report["passed"] = True
+        return report["results"]
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         report["error"] = str(error)
         raise

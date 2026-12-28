@@ -99,7 +99,7 @@ def before_commit(session, record, files, status):
     if record.get("verification") and record["verification"] != plan.digest:
         raise ValueError("Verification settings changed during this task. Review and start a new task.")
     if not plan.enabled and not set(CONFIG_FILES).intersection(status):
-        return {}
+        return {}, None
     if record.get("exhausted"):
         raise ValueError("Verification retry limit reached. Report failure and stop.")
     with candidate(files) as snap:
@@ -109,12 +109,12 @@ def before_commit(session, record, files, status):
         if tracked and tracked.digest != plan.digest:
             raise ValueError("Verification settings differ from commit candidate")
         if not plan.enabled:
-            return {}
+            return {}, None
         require_message_hook()
         selected = plan.select(snap.paths)
         checkpoint = state.fingerprint(files) if selected else None
         try:
-            runner.execute(plan, snap, selected)
+            checks = runner.execute(plan, snap, selected)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             if checkpoint:
                 state.remember(session, record, files, checkpoint)
@@ -132,4 +132,4 @@ def before_commit(session, record, files, status):
             raise ValueError("Verification settings changed during verification")
         require_message_hook()
         return dict(DAI_VERIFIED_TREE=snap.tree, DAI_VERIFIED_BASE=snap.base,
-                    DAI_VERIFIED_POLICY=plan.digest)
+                    DAI_VERIFIED_POLICY=plan.digest), checks

@@ -16,7 +16,7 @@ from core import integrity
 from core.commit import CONFIG, EXAMPLE, validate
 from verification import runner
 from verification.plan import Plan
-from core import policies, state
+from core import policies, reporting, state
 import updates
 
 errors = []
@@ -54,6 +54,10 @@ for problem in problems:
     report(problem, False)
 if not problems:
     report(f"Project policies ({len(documents)}): " + ", ".join(documents), True)
+options, warnings = reporting.load()
+for warning in warnings:
+    report(warning, False, True)
+report("Reporting: " + (options.style if options.enabled else "disabled"), True)
 try:
     plan = Plan(CONFIG)
 except ValueError as error:
